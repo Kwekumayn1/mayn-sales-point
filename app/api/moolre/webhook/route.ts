@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupMoolre, judge } from "@/lib/payments/moolre-lookup";
 import { dispatchOrder } from "@/lib/suppliers/dispatch";
+import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
 
 export const maxDuration = 60;
 
@@ -16,6 +17,17 @@ function pickReference(p: any): string {
         return String(v).trim();
       }
     }
+  }
+  return "";
+}
+
+// The payer number in the callback (used only when Moolre's own answer has none)
+function pickPayer(p: any): string {
+  const places = [p && p.data, p];
+  for (const place of places) {
+    if (!place || typeof place !== "object") continue;
+    const v = cleanPayer(place.payer);
+    if (v) return v;
   }
   return "";
 }
@@ -92,6 +104,23 @@ export async function POST(request: Request) {
     if (upErr) {
       console.log("moolre webhook update failed", reference, upErr.message);
       return NextResponse.json({ error: "Could not update order." }, { status: 500 });
+    }
+
+    // Remember who paid, so a refund can go to the right number.
+    // Moolre's own answer comes first; the callback is the fallback.
+    try {
+      let payer = await fetchMoolrePayer(reference);
+      if (!payer) payer = pickPayer(payload);
+      if (payer) {
+        await admin
+          .from("order_payers")
+          .upsert(
+            { order_number: reference, payer_number: payer, source: "moolre" },
+            { onConflict: "order_number" }
+          );
+      }
+    } catch (e: any) {
+      console.log("saving payer failed", reference, e && e.message);
     }
 
     // Send the order to Justice (does nothing unless auto-send is ON).
