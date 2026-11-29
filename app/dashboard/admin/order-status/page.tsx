@@ -37,6 +37,22 @@ function when(iso: string): string {
   }
 }
 
+// 0XXXXXXXXX when the text looks like a Ghana number, "" otherwise
+function localNumber(raw: any): string {
+  const d = String(raw || "").replace(/\D/g, "");
+  if (d.indexOf("233") === 0 && d.length === 12) return "0" + d.slice(3);
+  if (d.length === 10 && d.charAt(0) === "0") return d;
+  if (d.length === 9) return "0" + d;
+  return "";
+}
+
+function sourceLabel(s: string): string {
+  if (s === "ussd") return "USSD";
+  return "Mobile Money";
+}
+
+const API = "/api/admin/order-payers";
+
 export default function AdminOrderStatusPage() {
   const [rows, setRows] = useState<any>([]);
   const [loading, setLoading] = useState(true);
@@ -45,6 +61,33 @@ export default function AdminOrderStatusPage() {
   const [msg, setMsg] = useState("");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [payers, setPayers] = useState<any>({});
+  const [looking, setLooking] = useState("");
+  const [lookupErr, setLookupErr] = useState<any>({});
+  const [copied, setCopied] = useState("");
+
+  async function loadPayers(list: any[]) {
+    const nums: string[] = list
+      .map((r: any) => String(r.order_number || ""))
+      .filter((x: string) => x.length > 0);
+    const found: any = {};
+    for (let i = 0; i < nums.length; i += 250) {
+      try {
+        const res = await fetch(API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orders: nums.slice(i, i + 250) }),
+        });
+        const json: any = await res.json().catch(() => null);
+        if (json && json.ok && json.payers) {
+          Object.assign(found, json.payers);
+        }
+      } catch (e) {
+        // payer numbers are optional, the page still works without them
+      }
+    }
+    setPayers(found);
+  }
 
   async function load() {
     const supabase: any = createClient();
@@ -58,7 +101,9 @@ export default function AdminOrderStatusPage() {
       setErr(error.message);
       return;
     }
-    setRows(data || []);
+    const list = data || [];
+    setRows(list);
+    void loadPayers(list);
   }
 
   useEffect(() => {
@@ -86,11 +131,52 @@ export default function AdminOrderStatusPage() {
     load();
   }
 
+  async function findPayer(orderNumber: string) {
+    setLooking(orderNumber);
+    setLookupErr((prev: any) => ({ ...prev, [orderNumber]: "" }));
+    try {
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "lookup", orderNumber: orderNumber }),
+      });
+      const json: any = await res.json().catch(() => null);
+      if (json && json.ok && json.number) {
+        setPayers((prev: any) => ({
+          ...prev,
+          [orderNumber]: { number: json.number, source: json.source || "moolre" },
+        }));
+      } else {
+        setLookupErr((prev: any) => ({
+          ...prev,
+          [orderNumber]: (json && json.error) || "Could not find the payer.",
+        }));
+      }
+    } catch (e) {
+      setLookupErr((prev: any) => ({
+        ...prev,
+        [orderNumber]: "Network problem. Try again.",
+      }));
+    }
+    setLooking("");
+  }
+
+  async function copyNumber(orderNumber: string, number: string) {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopied(orderNumber);
+      setTimeout(() => setCopied(""), 1800);
+    } catch (e) {
+      window.prompt("Copy this number:", number);
+    }
+  }
+
   const q = search.trim().toLowerCase();
   const shown = rows.filter((r: any) => {
     if (filter !== "all" && r.status !== filter) return false;
     if (!q) return true;
-    const hay = [r.order_number, r.phone, r.product, r.item, r.vendor]
+    const payer = payers[String(r.order_number)];
+    const hay = [r.order_number, r.phone, r.product, r.item, r.vendor, payer ? payer.number : ""]
       .map((x: any) => String(x || "").toLowerCase())
       .join(" ");
     return hay.includes(q);
@@ -109,6 +195,10 @@ export default function AdminOrderStatusPage() {
       <p className="mt-1 text-sm text-ink/60">
         New paid orders show as Paid successfully. Exported orders become Processed.
         Use the button to turn all processed orders into Delivered.
+      </p>
+      <p className="mt-1 text-xs text-ink/50">
+        Each order shows the number that paid, so a refund goes to the right person. Payer numbers are saved
+        automatically for new payments. For older orders, tap Find payer.
       </p>
 
       <div className="mt-4 rounded-xl border border-line bg-white p-4">
@@ -130,7 +220,7 @@ export default function AdminOrderStatusPage() {
       <input
         value={search}
         onChange={(e: any) => setSearch(e.target.value)}
-        placeholder="Search order number, phone, product or vendor"
+        placeholder="Search order number, phone, payer, product or vendor"
         className="mt-4 w-full rounded-xl border border-line bg-white p-3 text-base"
       />
 
@@ -153,29 +243,78 @@ export default function AdminOrderStatusPage() {
       {loading && <p className="mt-6 text-sm text-ink/60">Loading...</p>}
 
       <div className="mt-4 space-y-3">
-        {shown.map((r: any) => (
-          <div key={r.order_id} className="rounded-xl border border-line bg-white p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="font-semibold">
-                  {r.product}
-                  {r.item ? " - " + r.item : ""}
+        {shown.map((r: any) => {
+          const on = String(r.order_number);
+          const payer = payers[on];
+          const payerNumber = payer ? String(payer.number) : "";
+          const beneficiary = localNumber(r.phone);
+          const differs = payerNumber !== "" && beneficiary !== "" && beneficiary !== payerNumber;
+          const notPaidYet = r.status === "pending_payment";
+          return (
+            <div key={r.order_id} className="rounded-xl border border-line bg-white p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold">
+                    {r.product}
+                    {r.item ? " - " + r.item : ""}
+                  </div>
+                  <div className="mt-0.5 text-xs text-ink/60">
+                    {r.order_number} &middot; {when(r.created_at)}
+                  </div>
                 </div>
-                <div className="mt-0.5 text-xs text-ink/60">
-                  {r.order_number} &middot; {when(r.created_at)}
-                </div>
+                <span className={"shrink-0 rounded-pill px-3 py-1 text-xs font-semibold " + badge(r.status)}>
+                  {label(r.status)}
+                </span>
               </div>
-              <span className={"shrink-0 rounded-pill px-3 py-1 text-xs font-semibold " + badge(r.status)}>
-                {label(r.status)}
-              </span>
+              <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
+                {r.phone ? <span>To: {r.phone}</span> : null}
+                <span>GH&#8373; {Number(r.price).toFixed(2)}</span>
+                {r.vendor ? <span>Vendor: {r.vendor}</span> : null}
+              </div>
+
+              {/* Who paid */}
+              <div className="mt-2 rounded-lg bg-paper px-3 py-2 text-sm">
+                {payerNumber ? (
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        Paid by: <b>{payerNumber}</b>
+                      </span>
+                      <span className="text-xs text-ink/50">({sourceLabel(String(payer.source))})</span>
+                      <button
+                        onClick={() => copyNumber(on, payerNumber)}
+                        className="rounded-pill border border-line bg-white px-3 py-1 text-xs font-semibold"
+                      >
+                        {copied === on ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    {differs && (
+                      <p className="mt-1 text-xs text-amber-800">
+                        This is not the number receiving the data ({beneficiary}). Refund the payer.
+                      </p>
+                    )}
+                  </div>
+                ) : notPaidYet ? (
+                  <span className="text-xs text-ink/50">Not paid yet, so there is no payer.</span>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-ink/60">Payer number not saved.</span>
+                    <button
+                      onClick={() => findPayer(on)}
+                      disabled={looking !== ""}
+                      className="rounded-pill bg-indigo px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {looking === on ? "Looking..." : "Find payer"}
+                    </button>
+                    {lookupErr[on] ? (
+                      <span className="w-full text-xs text-red-700">{lookupErr[on]}</span>
+                    ) : null}
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
-              {r.phone ? <span>To: {r.phone}</span> : null}
-              <span>GH&#8373; {Number(r.price).toFixed(2)}</span>
-              {r.vendor ? <span>Vendor: {r.vendor}</span> : null}
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {!loading && shown.length === 0 && (
           <p className="py-8 text-center text-sm text-ink/50">No orders found.</p>
         )}
@@ -184,4 +323,4 @@ export default function AdminOrderStatusPage() {
   );
 }
 
-// END OF FILE
+// END OF FILEclassName="mt-
