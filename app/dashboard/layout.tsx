@@ -42,6 +42,7 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/sms-prices", label: "SMS prices" },
   { href: "/dashboard/admin/sms-provider", label: "SMS provider" },
   { href: "/dashboard/admin/ussd-prices", label: "USSD prices" },
+  { href: "/dashboard/admin/ussd-usage", label: "USSD usage" },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
