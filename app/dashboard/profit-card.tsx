@@ -8,7 +8,15 @@ import { createClient } from "@/lib/supabase/client";
 const MOMO_NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
 const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
-export default function ProfitCard(props: { profit: number; purchase: number }) {
+// Kente-style stripe in the colours of the Ghana flag
+const KENTE =
+  "repeating-linear-gradient(90deg, #CE1126 0 16px, #FCD116 16px 32px, #006B3F 32px 48px, #111827 48px 64px)";
+
+export default function ProfitCard(props: {
+  profit: number;
+  purchase: number;
+  earnedMonth?: number;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
@@ -57,42 +65,86 @@ export default function ProfitCard(props: { profit: number; purchase: number }) 
     router.refresh();
   }
 
-  const box = "mt-1 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-indigo";
+  const box =
+    "mt-1 w-full rounded-xl border border-line bg-white px-3 py-3 text-sm outline-none focus:border-indigo";
 
   return (
-    <div className="mt-8 grid gap-4 sm:grid-cols-2">
-      <div className="rounded-2xl border border-line bg-white p-5 sm:col-span-1">
-        <p className="text-xs text-ink/50">Profit balance</p>
-        <p className="mt-1 font-display text-3xl text-leaf">{money(props.profit)}</p>
-        <button
-          onClick={() => {
-            setOpen(!open);
-            setMessage("");
-            setError("");
-          }}
-          className="mt-4 rounded-pill bg-gold px-5 py-2 text-sm font-semibold text-indigo hover:bg-gold-dark"
-        >
-          {open ? "Close" : "Withdraw"}
-        </button>
-        <Link href="/dashboard/wallet" className="ml-3 text-sm text-indigo underline">
-          History
-        </Link>
+    <div className="mt-6 grid gap-4 sm:grid-cols-2">
+      {/* Profit wallet */}
+      <div
+        className="relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
+        style={{ backgroundImage: "linear-gradient(135deg, #0B7A4B 0%, #075E54 100%)" }}
+      >
+        <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
+        <div className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/5" />
+        <div className="relative">
+          <p className="text-xs font-semibold uppercase tracking-wide text-white/70">
+            Profit wallet
+          </p>
+          <p className="mt-2 font-display text-3xl">{money(props.profit)}</p>
+          {typeof props.earnedMonth === "number" && (
+            <p className="mt-1 text-xs text-white/75">
+              Earned this month: {money(props.earnedMonth)}
+            </p>
+          )}
+          <div className="mt-5 flex items-center gap-3">
+            <button
+              onClick={() => {
+                setOpen(!open);
+                setMessage("");
+                setError("");
+              }}
+              className="rounded-full px-5 py-2 text-sm font-bold active:scale-95"
+              style={{ background: "#FCD116", color: "#064E3B" }}
+            >
+              {open ? "Close" : "Withdraw"}
+            </button>
+            <Link href="/dashboard/wallet" className="text-sm text-white underline">
+              History
+            </Link>
+          </div>
+        </div>
+        <div className="absolute inset-x-0 bottom-0 h-1.5" style={{ backgroundImage: KENTE }} />
       </div>
 
-      <div className="rounded-2xl border border-line bg-white p-5 sm:col-span-1">
-        <p className="text-xs text-ink/50">Purchase wallet</p>
-        <p className="mt-1 font-display text-3xl text-ink">{money(props.purchase)}</p>
-        <Link
-          href="/dashboard/wallet"
-          className="mt-4 inline-block rounded-pill border border-line px-5 py-2 text-sm font-semibold text-ink"
-        >
-          Top up
-        </Link>
+      {/* Purchase wallet */}
+      <div
+        className="relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
+        style={{ backgroundImage: "linear-gradient(135deg, #2B2B33 0%, #111827 100%)" }}
+      >
+        <div
+          className="absolute -right-8 -top-8 h-32 w-32 rounded-full"
+          style={{ background: "rgba(252, 209, 22, 0.12)" }}
+        />
+        <div className="relative">
+          <p className="text-xs font-semibold uppercase tracking-wide text-white/60">
+            Purchase wallet
+          </p>
+          <p className="mt-2 font-display text-3xl" style={{ color: "#FCD116" }}>
+            {money(props.purchase)}
+          </p>
+          <p className="mt-1 text-xs text-white/60">
+            Pays for customer orders, SMS units and USSD sessions
+          </p>
+          <div className="mt-5 flex items-center gap-3">
+            <Link
+              href="/dashboard/wallet"
+              className="rounded-full border px-5 py-2 text-sm font-bold active:scale-95"
+              style={{ borderColor: "#FCD116", color: "#FCD116" }}
+            >
+              Top up
+            </Link>
+            <Link href="/dashboard/wallet-order" className="text-sm text-white underline">
+              Buy for customer
+            </Link>
+          </div>
+        </div>
+        <div className="absolute inset-x-0 bottom-0 h-1.5" style={{ backgroundImage: KENTE }} />
       </div>
 
       {(open || message) && (
-        <div className="rounded-2xl border border-line bg-white p-5 sm:col-span-2">
-          {message && <p className="mb-3 text-sm text-leaf">{message}</p>}
+        <div className="rounded-3xl border border-line bg-white p-5 shadow-sm sm:col-span-2">
+          {message && <p className="mb-3 text-sm font-semibold text-leaf">{message}</p>}
           {open && (
             <form onSubmit={submit} className="space-y-3">
               <h2 className="font-display text-lg text-indigo">Withdraw profit</h2>
@@ -146,7 +198,7 @@ export default function ProfitCard(props: { profit: number; purchase: number }) 
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-pill bg-indigo px-6 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                className="rounded-full bg-indigo px-6 py-3 text-sm font-semibold text-white disabled:opacity-60"
               >
                 {busy ? "Requesting..." : "Request withdrawal"}
               </button>
