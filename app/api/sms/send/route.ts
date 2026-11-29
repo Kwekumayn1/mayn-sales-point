@@ -37,24 +37,69 @@ function getAdmin(): any {
   });
 }
 
-// This vendor's own store link (empty when they have not set one)
-async function getVendorLink(admin: any, vendorId: string): Promise<string> {
+type Vars = { link: string; vendorCode: string; ussdCode: string };
+
+// Everything a template can fill in for this vendor
+async function getVendorVars(admin: any, userId: string): Promise<Vars> {
   const siteRaw = process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "";
   const site = siteRaw.replace(/\/+$/, "");
-  if (!site) return "";
-  const { data: store } = await admin
-    .from("storefronts")
-    .select("storefront_slug")
-    .eq("vendor_id", vendorId)
+
+  let link = "";
+  if (site) {
+    const { data: store } = await admin
+      .from("storefronts")
+      .select("storefront_slug")
+      .eq("vendor_id", userId)
+      .maybeSingle();
+    const slug =
+      store && store.storefront_slug ? String(store.storefront_slug).trim() : "";
+    if (slug) link = site + "/s/" + slug;
+  }
+
+  const { data: prof } = await admin
+    .from("profiles")
+    .select("vendor_id")
+    .eq("id", userId)
     .maybeSingle();
-  const slug =
-    store && store.storefront_slug ? String(store.storefront_slug).trim() : "";
-  return slug ? site + "/s/" + slug : "";
+  const vendorCode = prof && prof.vendor_id ? String(prof.vendor_id).trim() : "";
+
+  const { data: s } = await admin
+    .from("ussd_settings")
+    .select("ussd_code")
+    .eq("id", 1)
+    .maybeSingle();
+  const ussdCode =
+    s && s.ussd_code
+      ? String(s.ussd_code).trim()
+      : (process.env.USSD_BASE_CODE || "*426*240#").trim();
+
+  return { link, vendorCode, ussdCode };
 }
 
-function fillTemplate(body: string, link: string): string {
-  return body.split("{{link}}").join(link).replace(/\s+$/, "");
+function fillTemplate(body: string, v: Vars): string {
+  return body
+    .split("{{link}}")
+    .join(v.link)
+    .split("{{vendor_id}}")
+    .join(v.vendorCode)
+    .split("{{ussd_code}}")
+    .join(v.ussdCode)
+    .replace(/\s+$/, "");
 }
+
+// Which piece of this vendor's information is missing for the template ("" = none)
+function missingFor(body: string, v: Vars): "link" | "vendor" | "code" | "" {
+  if (body.indexOf("{{link}}") !== -1 && !v.link) return "link";
+  if (body.indexOf("{{vendor_id}}") !== -1 && !v.vendorCode) return "vendor";
+  if (body.indexOf("{{ussd_code}}") !== -1 && !v.ussdCode) return "code";
+  return "";
+}
+
+const MISSING_TEXT: Record<string, string> = {
+  link: "Set your store link name first (menu, My Storefront), then come back.",
+  vendor: "Your Vendor ID is missing. Contact the admin.",
+  code: "The USSD code is not set up yet. Contact the admin.",
+};
 
 async function isBlocked(admin: any, vendorId: string): Promise<boolean> {
   const { data } = await admin
@@ -65,7 +110,7 @@ async function isBlocked(admin: any, vendorId: string): Promise<boolean> {
   return !!data;
 }
 
-// The list of approved templates, with this vendor's link filled in
+// The list of approved templates, filled in for this vendor
 export async function GET() {
   const supabase = createClient();
   const {
@@ -85,7 +130,7 @@ export async function GET() {
     });
   }
 
-  const link = await getVendorLink(admin, user.id);
+  const vars = await getVendorVars(admin, user.id);
   const { data: rows } = await admin
     .from("sms_templates")
     .select("id, title, body")
@@ -93,14 +138,15 @@ export async function GET() {
     .order("created_at", { ascending: true });
 
   const templates: { id: string; title: string; preview: string; parts: number }[] = [];
-  let skippedForLink = false;
+  let firstMissing = "";
   for (const t of rows ?? []) {
     const body = String(t.body);
-    if (body.indexOf("{{link}}") !== -1 && !link) {
-      skippedForLink = true;
+    const miss = missingFor(body, vars);
+    if (miss) {
+      if (!firstMissing) firstMissing = miss;
       continue;
     }
-    const message = fillTemplate(body, link);
+    const message = fillTemplate(body, vars);
     const parts = countParts(message);
     if (message.length === 0 || parts > 10) continue;
     templates.push({ id: String(t.id), title: String(t.title), preview: message, parts });
@@ -109,8 +155,8 @@ export async function GET() {
   if (templates.length === 0) {
     return NextResponse.json({
       ok: false,
-      error: skippedForLink
-        ? "Set your store link name first (menu, My Storefront), then come back."
+      error: firstMissing
+        ? MISSING_TEXT[firstMissing]
         : "No message templates are available right now. Check again later.",
     });
   }
@@ -168,15 +214,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const link = await getVendorLink(admin, user.id);
+  const vars = await getVendorVars(admin, user.id);
   const rawBody = String(tpl.body);
-  if (rawBody.indexOf("{{link}}") !== -1 && !link) {
-    return NextResponse.json(
-      { error: "Set your store link name first (menu, My Storefront), then come back." },
-      { status: 400 }
-    );
+  const miss = missingFor(rawBody, vars);
+  if (miss) {
+    return NextResponse.json({ error: MISSING_TEXT[miss] }, { status: 400 });
   }
-  const message = fillTemplate(rawBody, link);
+  const message = fillTemplate(rawBody, vars);
   const parts = countParts(message);
   if (message.length === 0 || parts > 10) {
     return NextResponse.json(
