@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import VendorBroadcast from "./broadcast";
 
 type Row = { id: string; price: string; units: string; active: boolean };
 type TplRow = { id: string; title: string; body: string; active: boolean };
@@ -238,7 +239,9 @@ export default function SmsPricesPage() {
         </div>
       )}
 
-      <h2 className="mt-8 font-display text-xl text-indigo">Message templates</h2>
+      <VendorBroadcast />
+
+      <h2 className="mt-10 font-display text-xl text-indigo">Message templates</h2>
       <p className="mt-1 text-sm text-ink/60">
         Vendors can only send these approved messages. Type <b>{"{{link}}"}</b> where each vendor&apos;s own
         store link should appear. Untick Active to hide a template without deleting it.
