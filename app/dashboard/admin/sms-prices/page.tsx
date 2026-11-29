@@ -14,11 +14,18 @@ const button =
 const dangerButton =
   "rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-700 disabled:opacity-50";
 
-// Rough length of the message once a store link is filled in
+// Rough length of the message once a vendor's details are filled in
 function lengthHint(body: string): string {
-  const est = body.split("{{link}}").join("x".repeat(45)).length;
+  const filled = body
+    .split("{{link}}")
+    .join("x".repeat(45))
+    .split("{{vendor_id}}")
+    .join("xxxx")
+    .split("{{ussd_code}}")
+    .join("*426*240#");
+  const est = filled.length;
   const special = /[^\x00-\x7F]/.test(body);
-  let text = body.length + " characters (about " + est + " with a store link).";
+  let text = body.length + " characters (about " + est + " once a vendor's details are filled in).";
   if (est > 160 || special) {
     text += " Moolre only carries plain messages up to 160 characters, so this one will go through the backup provider.";
   }
@@ -26,6 +33,10 @@ function lengthHint(body: string): string {
     text += " Special symbols such as curly quotes, long dashes, \u20B5 or emoji make each SMS part shorter.";
   }
   return text;
+}
+
+function hasPlaceholder(body: string): boolean {
+  return /\{\{(link|vendor_id|ussd_code)\}\}/.test(body);
 }
 
 export default function SmsPricesPage() {
@@ -243,8 +254,9 @@ export default function SmsPricesPage() {
 
       <h2 className="mt-10 font-display text-xl text-indigo">Message templates</h2>
       <p className="mt-1 text-sm text-ink/60">
-        Vendors can only send these approved messages. Type <b>{"{{link}}"}</b> where each vendor&apos;s own
-        store link should appear. Untick Active to hide a template without deleting it.
+        Vendors can only send these approved messages. Use <b>{"{{link}}"}</b> for each vendor&apos;s store
+        link, <b>{"{{vendor_id}}"}</b> for their Vendor ID, and <b>{"{{ussd_code}}"}</b> for your USSD code.
+        Untick Active to hide a template without deleting it.
       </p>
 
       <section className={card + " mt-4"}>
@@ -257,7 +269,7 @@ export default function SmsPricesPage() {
         />
         <textarea
           className={input + " mt-2 min-h-[110px]"}
-          placeholder="Message, e.g. Hi lovely one, buy all your internet services & products from {{link}}"
+          placeholder="Message, e.g. Hi lovely one, dial {{ussd_code}} then enter {{vendor_id}} to buy fast."
           value={newBody}
           onChange={(e) => setNewBody(e.target.value)}
         />
@@ -283,9 +295,9 @@ export default function SmsPricesPage() {
                 onChange={(e) => editTpl(t.id, { body: e.target.value })}
               />
               <p className="mt-1 text-xs text-ink/50">{lengthHint(t.body)}</p>
-              {t.body.indexOf("{{link}}") === -1 && (
+              {!hasPlaceholder(t.body) && (
                 <p className="mt-1 text-xs text-amber-800">
-                  This template has no {"{{link}}"}, so it will not carry the vendor&apos;s store link.
+                  This template carries no vendor details, so every vendor sends the same text.
                 </p>
               )}
               <label className="mt-2 flex items-center gap-2 text-sm">
