@@ -165,10 +165,10 @@ export default async function DashboardPage() {
 
   const hour = now.getUTCHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const dateText = now.toLocaleDateString("en-GB", {
-    weekday: "long",
+  const shortDate = now.toLocaleDateString("en-GB", {
+    weekday: "short",
     day: "numeric",
-    month: "long",
+    month: "short",
     year: "numeric",
     timeZone: "UTC",
   });
@@ -176,6 +176,7 @@ export default async function DashboardPage() {
   const site = (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/+$/, "");
   const storePath = slug ? "/s/" + slug : "";
   const storeUrl = slug ? site + storePath : "";
+  const storeShort = storeUrl.replace(/^https?:\/\//, "");
 
   const actions =
     isAdmin || level === 1 ? VENDOR_ACTIONS.concat(LEVEL1_ACTIONS) : VENDOR_ACTIONS;
@@ -187,79 +188,67 @@ export default async function DashboardPage() {
     { label: "USSD sessions left", value: ussdSessions.toLocaleString(), color: "#111827" },
   ];
 
-  const detailBox = "rounded-xl bg-white/10 p-3";
-
   return (
-    <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
-      {/* Profile header */}
+    <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
+      {/* Compact profile header */}
       <section
         className="overflow-hidden rounded-3xl shadow-lg"
         style={{ backgroundImage: "linear-gradient(135deg, #075E54 0%, #0B7A6B 55%, #128C7E 100%)" }}
       >
         <div className="h-1.5" style={{ backgroundImage: KENTE }} />
-        <div className="p-5 text-white">
-          <div className="flex items-center gap-4">
+        <div className="px-4 pb-4 pt-3 text-white">
+          <div className="flex items-center gap-3">
             <div
-              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-xl font-bold"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold"
               style={{ background: "#FCD116", color: "#064E3B" }}
             >
               {initials}
             </div>
-            <div className="min-w-0">
-              <p className="text-xs text-white/70">{greeting}</p>
-              <h1 className="truncate font-display text-2xl">{firstName}</h1>
-              <p className="text-xs text-white/70">{dateText}</p>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate font-display text-xl leading-tight">
+                {greeting}, {firstName}
+              </h1>
+              <p className="text-[11px] text-white/70">{shortDate}</p>
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
-            <span className="rounded-full px-3 py-1" style={{ background: "#FCD116", color: "#064E3B" }}>
+          <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            <span className="rounded-full px-2.5 py-0.5" style={{ background: "#FCD116", color: "#064E3B" }}>
               {roleLabel}
             </span>
             {level !== null && (
-              <span className="rounded-full bg-white/20 px-3 py-1">{ordinal(level)}-level vendor</span>
+              <span className="rounded-full bg-white/20 px-2.5 py-0.5">{ordinal(level)}-level</span>
             )}
-            <span className="rounded-full bg-white/20 px-3 py-1">
+            <span className="rounded-full bg-white/20 px-2.5 py-0.5">
               Vendor ID {profile?.vendor_id ?? "not assigned yet"}
             </span>
           </div>
 
-          <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-            <div className={detailBox}>
-              <p className="text-xs text-white/60">Full name</p>
-              <p className="mt-0.5 truncate font-semibold">{fullName || "Not added"}</p>
-            </div>
-            <div className={detailBox}>
-              <p className="text-xs text-white/60">Phone</p>
-              <p className="mt-0.5 font-semibold">{profile?.phone || "Not added"}</p>
-            </div>
-            <div className={detailBox + " sm:col-span-2"}>
-              <p className="text-xs text-white/60">Email</p>
-              <p className="mt-0.5 truncate font-semibold">{user.email}</p>
-            </div>
+          <div className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-xs">
+            <p className="truncate font-semibold">{fullName || "Name not added"}</p>
+            <p className="mt-0.5 truncate text-white/80">
+              {profile?.phone || "No phone"} &middot; {user.email}
+            </p>
           </div>
 
-          <div className="mt-4 rounded-2xl bg-black/20 p-3">
-            <p className="text-xs text-white/60">Your store link</p>
+          <div className="mt-2 flex items-center gap-2 rounded-xl bg-black/20 px-3 py-2">
             {slug ? (
-              <div>
-                <p className="mt-0.5 break-all text-sm font-semibold">{storeUrl}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <CopyButton text={storeUrl || storePath} />
-                  <a
-                    href={storeUrl || storePath}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-full px-4 py-2 text-xs font-semibold active:scale-95"
-                    style={{ background: "#FCD116", color: "#064E3B" }}
-                  >
-                    Open store
-                  </a>
-                </div>
+              <div className="flex w-full items-center gap-2">
+                <p className="min-w-0 flex-1 truncate text-xs font-semibold">{storeShort}</p>
+                <CopyButton text={storeUrl || storePath} label="Copy" />
+                <a
+                  href={storeUrl || storePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full px-4 py-2 text-xs font-semibold active:scale-95"
+                  style={{ background: "#FCD116", color: "#064E3B" }}
+                >
+                  Open
+                </a>
               </div>
             ) : (
-              <p className="mt-1 text-sm">
-                You have not set a store link yet.{" "}
+              <p className="text-xs">
+                No store link yet.{" "}
                 <Link href="/dashboard/store" className="font-semibold underline">
                   Set it now
                 </Link>
