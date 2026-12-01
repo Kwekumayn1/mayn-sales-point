@@ -1,3 +1,4 @@
+import { waitUntil } from "@vercel/functions";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
 import {
   requestMoolrePrompt,
@@ -19,6 +20,11 @@ import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
 const BASE_CODE = process.env.USSD_BASE_CODE || "*426*240#";
 const OTP_WINDOW_MINUTES = 15;
 
+// The MoMo prompt is requested this long after the USSD screen closes,
+// so the phone is free to show it (MTN hides prompts while USSD is open).
+const PROMPT_DELAY_MS = 6000;
+const MTN_HINT = "MTN no prompt? *170#, My Wallet, My Approvals";
+
 // ---------------------------------------------------------------
 // Screens
 // ---------------------------------------------------------------
@@ -33,12 +39,25 @@ function servicesText(cats: { label: string }[]): string {
 const CODE_TEXT = "Mayn Sales Point\nEnter vendor code:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
 const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
-const OTP_TEXT =
-  "Enter verification code.\nYou can close & copy the code sent by Moolre, then redial " +
-  BASE_CODE +
-  " to proceed payment.\n0 Cancel order";
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
+
+function orderPlacedText(orderNumber: string, amount: number): string {
+  return (
+    "Order " +
+    orderNumber.slice(-6) +
+    ": GHS " +
+    amount.toFixed(2) +
+    "\nClose this now. MoMo prompt comes in a few secs.\nCode by SMS instead? Redial " +
+    BASE_CODE +
+    ", choose 1.\n" +
+    MTN_HINT
+  );
+}
+
+function codeAcceptedText(): string {
+  return "Code accepted. Close this now. Your MoMo prompt comes in a few secs.\n" + MTN_HINT;
+}
 
 function promptSentText(orderNumber: string, amount: number): string {
   return (
@@ -46,17 +65,17 @@ function promptSentText(orderNumber: string, amount: number): string {
     orderNumber.slice(-6) +
     ": approve GHS " +
     amount.toFixed(2) +
-    " on the MoMo prompt.\nMTN: no prompt? Dial *170# or other, go to My Approvals to pay."
+    " on the MoMo prompt.\n" +
+    MTN_HINT
   );
 }
 
 function otpResumeText(orderNumber: string): string {
-  return (
-    "Enter the code sent to you by SMS for order " +
-    orderNumber.slice(-6) +
-    ":\n0 Cancel order"
-  );
+  return "Enter OTP code for order " + orderNumber.slice(-6) + ":\n0 Cancel order";
 }
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function cancelPending(admin: any, orderNumber: string) {
   try {
@@ -82,6 +101,91 @@ async function setOtpPending(admin: any, orderNumber: string, pending: boolean) 
       .eq("order_number", orderNumber);
   } catch {
     // tracking only, never blocks the customer
+  }
+}
+
+// Texts a Moolre payment link (used when a prompt cannot be sent)
+async function sendPaymentLink(
+  orderNumber: string,
+  amount: number,
+  msisdn: string
+): Promise<boolean> {
+  const siteUrl = (process.env.SITE_URL || "").replace(/\/+$/, "");
+  if (!siteUrl || !msisdn) return false;
+  let payUrl = "";
+  try {
+    const r = await initiateMoolrePayment({
+      reference: orderNumber,
+      email: orderNumber.toLowerCase() + "@no-email.maynsalespoint.app",
+      amount: amount.toFixed(2),
+      callback: siteUrl + "/api/moolre/webhook",
+      redirect: siteUrl + "/order-status?number=" + orderNumber,
+    });
+    payUrl = r.authorizationUrl;
+  } catch (e: any) {
+    console.error("USSD payment link failed:", e && e.message);
+    return false;
+  }
+  return await sendSms(
+    msisdn,
+    "Mayn Sales Point: pay GHS " +
+      amount.toFixed(2) +
+      " for order " +
+      orderNumber +
+      " here: " +
+      payUrl,
+    "ussd-" + orderNumber
+  );
+}
+
+// Asks Moolre for the MoMo prompt a few seconds after the USSD screen
+// has closed, so the phone can show the pop-up.
+type PromptJob = {
+  orderNumber: string;
+  amount: number;
+  payer: string;
+  channel: string;
+  msisdn: string;
+  sessionId: string;
+  otpcode?: string;
+};
+
+function schedulePrompt(admin: any, job: PromptJob) {
+  const work = (async () => {
+    await sleep(PROMPT_DELAY_MS);
+    const r = await requestMoolrePrompt({
+      channel: job.channel,
+      payer: job.payer,
+      amount: job.amount.toFixed(2),
+      externalref: job.orderNumber,
+      otpcode: job.otpcode,
+      sessionid: job.sessionId,
+    });
+    console.log("USSD deferred prompt", {
+      order: job.orderNumber,
+      result: r.kind,
+      withCode: !!job.otpcode,
+    });
+    if (r.kind === "sent") {
+      await setOtpPending(admin, job.orderNumber, false);
+      return;
+    }
+    if (r.kind === "otp") {
+      // Moolre texts a code; the customer redials and chooses 1
+      await setOtpPending(admin, job.orderNumber, true);
+      return;
+    }
+    if (r.kind === "uncertain" || r.kind === "verified") return;
+    console.error("USSD deferred prompt refused:", r.message);
+    const ok = await sendPaymentLink(job.orderNumber, job.amount, job.msisdn);
+    if (!ok) await cancelPending(admin, job.orderNumber);
+  })().catch((e: any) => {
+    console.error("USSD deferred prompt crashed:", e && e.message);
+  });
+  try {
+    waitUntil(work);
+  } catch {
+    // not running on Vercel: the job still runs
   }
 }
 
@@ -136,7 +240,7 @@ export function resumeText(p: PendingPay): string {
     p.amount.toFixed(2) +
     " (order " +
     p.orderNumber.slice(-6) +
-    ").\n1 Enter SMS code\n2 Start a new order"
+    ").\n1 Enter OTP code\n2 Start a new order"
   );
 }
 
@@ -197,11 +301,10 @@ async function placeOrder(
   }
   const orderNumber = String(row.order_number);
   const amount = Number(row.unit_price);
-  const cleanup = () => cancelPending(admin, orderNumber);
 
   // The price must still be what the customer confirmed
   if (Math.abs(amount - item.price) >= 0.005) {
-    await cleanup();
+    await cancelPending(admin, orderNumber);
     return done("The price has changed. Please dial again.");
   }
 
@@ -212,69 +315,20 @@ async function placeOrder(
     session_id: sessionId,
   });
 
-  // 1) Preferred: a direct Mobile Money prompt on the buyer's phone
+  // 1) Preferred: a MoMo prompt, sent a few seconds after this screen closes
   const payer = localPhone(msisdn);
   const channel = payer ? channelForNumber(payer) : null;
   if (payer && channel) {
-    const r = await requestMoolrePrompt({
-      channel,
-      payer,
-      amount: amount.toFixed(2),
-      externalref: orderNumber,
-      sessionid: sessionId,
-    });
-    if (r.kind === "sent") return done(promptSentText(orderNumber, amount));
-    if (r.kind === "otp") {
-      // Remember it, so the customer can leave, read the SMS and dial back
-      await setOtpPending(admin, orderNumber, true);
-      return {
-        message: OTP_TEXT,
-        end: false,
-        state: "otp",
-        data: {
-          ...data,
-          pending: { orderNumber, amount, payer, channel },
-          last: OTP_TEXT,
-        },
-      };
-    }
-    if (r.kind === "uncertain") return done(UNCERTAIN_TEXT);
-    console.error("USSD payment prompt refused:", r.message);
-    // fall through to the SMS payment link below
+    schedulePrompt(admin, { orderNumber, amount, payer, channel, msisdn, sessionId });
+    return done(orderPlacedText(orderNumber, amount));
   }
 
-  // 2) Fallback: text a payment link
-  let payUrl = "";
-  try {
-    const r = await initiateMoolrePayment({
-      reference: orderNumber,
-      email: orderNumber.toLowerCase() + "@no-email.maynsalespoint.app",
-      amount: amount.toFixed(2),
-      callback: siteUrl + "/api/moolre/webhook",
-      redirect: siteUrl + "/order-status?number=" + orderNumber,
-    });
-    payUrl = r.authorizationUrl;
-  } catch (e: any) {
-    console.error("USSD payment start failed:", e && e.message);
-    await cleanup();
+  // 2) Network not recognised: text a payment link
+  const sent = await sendPaymentLink(orderNumber, amount, msisdn);
+  if (!sent) {
+    await cancelPending(admin, orderNumber);
     return done("Could not start payment. Please try again later.");
   }
-
-  const sent = await sendSms(
-    msisdn,
-    "Mayn Sales Point: pay GHS " +
-      amount.toFixed(2) +
-      " for order " +
-      orderNumber +
-      " here: " +
-      payUrl,
-    "ussd-" + orderNumber
-  );
-  if (!sent) {
-    await cleanup();
-    return done("Could not send the payment link. Please try again.");
-  }
-
   return done(
     "Order " + orderNumber + " placed. A payment link was sent to you by SMS. Pay to complete."
   );
@@ -460,6 +514,8 @@ export async function advance(
       return done("Order cancelled.");
     }
     if (!/^[0-9]{3,8}$/.test(input)) return invalid("Enter the code from the SMS.");
+
+    // Only verify the code now; the prompt itself comes after this screen closes
     const r = await requestMoolrePrompt({
       channel: String(pending.channel),
       payer: String(pending.payer),
@@ -467,7 +523,21 @@ export async function advance(
       externalref: orderNumber,
       otpcode: input,
       sessionid: sessionId,
+      stopAfterVerify: true,
     });
+    if (r.kind === "verified") {
+      await setOtpPending(admin, orderNumber, false);
+      schedulePrompt(admin, {
+        orderNumber,
+        amount: Number(pending.amount),
+        payer: String(pending.payer),
+        channel: String(pending.channel),
+        msisdn,
+        sessionId,
+        otpcode: input,
+      });
+      return done(codeAcceptedText());
+    }
     if (r.kind === "sent") {
       await setOtpPending(admin, orderNumber, false);
       return done(promptSentText(orderNumber, Number(pending.amount)));
