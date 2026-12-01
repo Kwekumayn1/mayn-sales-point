@@ -16,6 +16,9 @@ import {
 } from "@/lib/ussd/core";
 import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
 
+const BASE_CODE = process.env.USSD_BASE_CODE || "*426*240#";
+const OTP_WINDOW_MINUTES = 15;
+
 // ---------------------------------------------------------------
 // Screens
 // ---------------------------------------------------------------
@@ -27,9 +30,13 @@ function servicesText(cats: { label: string }[]): string {
     "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
   );
 }
+const CODE_TEXT = "Mayn Sales Point\nEnter vendor code:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
 const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
-const OTP_TEXT = "Enter the code sent to you by SMS to verify your number:\n0 Cancel";
+const OTP_TEXT =
+  "Enter the code sent to you by SMS.\nTo read it first, end this session, dial " +
+  BASE_CODE +
+  " again and choose 1.\n0 Cancel order";
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
 
@@ -43,6 +50,14 @@ function promptSentText(orderNumber: string, amount: number): string {
   );
 }
 
+function otpResumeText(orderNumber: string): string {
+  return (
+    "Enter the code sent to you by SMS for order " +
+    orderNumber.slice(-6) +
+    ":\n0 Cancel order"
+  );
+}
+
 async function cancelPending(admin: any, orderNumber: string) {
   try {
     await admin
@@ -53,6 +68,76 @@ async function cancelPending(admin: any, orderNumber: string) {
   } catch {
     // nothing more to do
   }
+}
+
+async function setOtpPending(admin: any, orderNumber: string, pending: boolean) {
+  try {
+    await admin
+      .from("ussd_orders")
+      .update(
+        pending
+          ? { otp_pending: true, otp_requested_at: new Date().toISOString() }
+          : { otp_pending: false }
+      )
+      .eq("order_number", orderNumber);
+  } catch {
+    // tracking only, never blocks the customer
+  }
+}
+
+// ---------------------------------------------------------------
+// A payment waiting for its SMS code (customer left to read the SMS)
+// ---------------------------------------------------------------
+export type PendingPay = {
+  orderNumber: string;
+  amount: number;
+  payer: string;
+  channel: string;
+};
+
+export async function findPendingOtp(admin: any, msisdn: string): Promise<PendingPay | null> {
+  if (!msisdn) return null;
+  try {
+    const since = new Date(Date.now() - OTP_WINDOW_MINUTES * 60 * 1000).toISOString();
+    const { data: rows } = await admin
+      .from("ussd_orders")
+      .select("order_number")
+      .eq("msisdn", msisdn)
+      .eq("otp_pending", true)
+      .gte("otp_requested_at", since)
+      .order("otp_requested_at", { ascending: false })
+      .limit(1);
+    const row = rows && rows[0];
+    if (!row) return null;
+    const orderNumber = String(row.order_number);
+
+    const { data: o } = await admin
+      .from("orders")
+      .select("status, unit_price")
+      .eq("order_number", orderNumber)
+      .maybeSingle();
+    if (!o || o.status !== "pending_payment") {
+      await setOtpPending(admin, orderNumber, false);
+      return null;
+    }
+
+    const payer = localPhone(msisdn);
+    const channel = payer ? channelForNumber(payer) : null;
+    if (!payer || !channel) return null;
+    return { orderNumber, amount: Number(o.unit_price), payer, channel };
+  } catch {
+    return null;
+  }
+}
+
+export function resumeText(p: PendingPay): string {
+  return (
+    "Mayn Sales Point\nYou have a payment waiting: GHS " +
+    p.amount.toFixed(2) +
+    " (order " +
+    p.orderNumber.slice(-6) +
+    ").\n1 Enter SMS code\n2 Start a new order"
+  );
 }
 
 // ---------------------------------------------------------------
@@ -140,6 +225,8 @@ async function placeOrder(
     });
     if (r.kind === "sent") return done(promptSentText(orderNumber, amount));
     if (r.kind === "otp") {
+      // Remember it, so the customer can leave, read the SMS and dial back
+      await setOtpPending(admin, orderNumber, true);
       return {
         message: OTP_TEXT,
         end: false,
@@ -238,6 +325,27 @@ export async function advance(
     data,
   });
   const n = /^[0-9]{1,2}$/.test(input) ? parseInt(input, 10) : -1;
+
+  // Dialled back with a payment waiting for its SMS code
+  if (state === "resume") {
+    const pending = data.pending;
+    if (n === 1 && pending) {
+      return show("otp", otpResumeText(String(pending.orderNumber)), { pending });
+    }
+    if (n === 2) {
+      const key = String(data.ext || "");
+      if (key) {
+        const v = await lookupVendor(admin, key);
+        if (v) {
+          const ok = await chargeSession(admin, v.id, sessionId);
+          if (!ok) return done(UNAVAILABLE_TEXT);
+          return show("menu", menuText(v.name), { vendorId: v.id, vendorName: v.name });
+        }
+      }
+      return show("code", CODE_TEXT, {});
+    }
+    return invalid();
+  }
 
   if (state === "code") {
     const v = await lookupVendor(admin, input);
@@ -345,8 +453,10 @@ export async function advance(
   if (state === "otp") {
     const pending = data.pending;
     if (!pending) return done("Session expired. Please dial again.");
+    const orderNumber = String(pending.orderNumber);
     if (input === "0") {
-      await cancelPending(admin, String(pending.orderNumber));
+      await cancelPending(admin, orderNumber);
+      await setOtpPending(admin, orderNumber, false);
       return done("Order cancelled.");
     }
     if (!/^[0-9]{3,8}$/.test(input)) return invalid("Enter the code from the SMS.");
@@ -354,23 +464,27 @@ export async function advance(
       channel: String(pending.channel),
       payer: String(pending.payer),
       amount: Number(pending.amount).toFixed(2),
-      externalref: String(pending.orderNumber),
+      externalref: orderNumber,
       otpcode: input,
       sessionid: sessionId,
     });
     if (r.kind === "sent") {
-      return done(promptSentText(String(pending.orderNumber), Number(pending.amount)));
+      await setOtpPending(admin, orderNumber, false);
+      return done(promptSentText(orderNumber, Number(pending.amount)));
     }
-    if (r.kind === "otp") return invalid("Wrong code. Try again.");
-    if (r.kind === "uncertain") return done(UNCERTAIN_TEXT);
+    if (r.kind === "otp") return invalid("Wrong or expired code. Try again.");
+    if (r.kind === "uncertain") {
+      await setOtpPending(admin, orderNumber, false);
+      return done(UNCERTAIN_TEXT);
+    }
     console.error("USSD OTP step refused:", r.message);
-    await cancelPending(admin, String(pending.orderNumber));
+    await cancelPending(admin, orderNumber);
+    await setOtpPending(admin, orderNumber, false);
     return done("Could not send the payment request. Please try again later.");
   }
 
   // Unknown state: start again
-  const text = "Mayn Sales Point\nEnter vendor code:";
-  return { message: text, end: false, state: "code", data: { last: text } };
+  return { message: CODE_TEXT, end: false, state: "code", data: { last: CODE_TEXT } };
 }
 
 // END OF FILE
