@@ -34,9 +34,9 @@ const CODE_TEXT = "Mayn Sales Point\nEnter vendor code:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
 const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
 const OTP_TEXT =
-  "Enter the code sent to you by SMS.\nTo read it first, end this session, dial " +
+  "Enter verification code.\nYou can close & copy the code sent by Moolre, then redial " +
   BASE_CODE +
-  " again and choose 1.\n0 Cancel order";
+  " to proceed payment.\n0 Cancel order";
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
 
