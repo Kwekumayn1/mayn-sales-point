@@ -15,7 +15,7 @@ import {
 } from "@/lib/ussd/billing";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 // Health check: open this in a browser with ?key=YOUR_SECRET
 export async function GET(request: Request) {
