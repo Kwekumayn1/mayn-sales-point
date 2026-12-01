@@ -7,7 +7,7 @@ import {
   normalizePhone,
   lookupVendor,
 } from "@/lib/ussd/core";
-import { advance, menuText } from "@/lib/ussd/flow";
+import { advance, menuText, findPendingOtp, resumeText } from "@/lib/ussd/flow";
 import {
   UNAVAILABLE_TEXT,
   extractVendorKey,
@@ -69,23 +69,36 @@ export async function POST(request: Request) {
         await admin.from("ussd_sessions").delete().lt("updated_at", cutoff);
       }
       const key = extractVendorKey(body);
-      const vendor = key ? await lookupVendor(admin, key) : null;
-      if (vendor) {
-        const ok = await chargeSession(admin, vendor.id, sessionId);
-        if (!ok) {
-          step = { message: UNAVAILABLE_TEXT, end: true, state: "done", data: {} };
-        } else {
-          const text = menuText(vendor.name);
-          step = {
-            message: text,
-            end: false,
-            state: "menu",
-            data: { vendorId: vendor.id, vendorName: vendor.name, last: text },
-          };
-        }
+
+      // A payment waiting for its SMS code comes first
+      const pending = await findPendingOtp(admin, msisdn);
+      if (pending) {
+        const text = resumeText(pending);
+        step = {
+          message: text,
+          end: false,
+          state: "resume",
+          data: { pending, ext: key, last: text },
+        };
       } else {
-        const text = "Mayn Sales Point\nEnter vendor code:";
-        step = { message: text, end: false, state: "code", data: { last: text } };
+        const vendor = key ? await lookupVendor(admin, key) : null;
+        if (vendor) {
+          const ok = await chargeSession(admin, vendor.id, sessionId);
+          if (!ok) {
+            step = { message: UNAVAILABLE_TEXT, end: true, state: "done", data: {} };
+          } else {
+            const text = menuText(vendor.name);
+            step = {
+              message: text,
+              end: false,
+              state: "menu",
+              data: { vendorId: vendor.id, vendorName: vendor.name, last: text },
+            };
+          }
+        } else {
+          const text = "Mayn Sales Point\nEnter vendor code:";
+          step = { message: text, end: false, state: "code", data: { last: text } };
+        }
       }
     } else {
       const { data: row } = await admin
