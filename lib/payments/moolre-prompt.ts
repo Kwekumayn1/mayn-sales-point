@@ -1,11 +1,12 @@
 // Direct Mobile Money prompt (Moolre "Mobile Money Collection API").
-// This call moves money, so it is never retried blindly. The one repeat
-// below only happens after Moolre says the number was verified, and it
-// uses the same order reference, so a customer cannot be charged twice.
+// This call moves money, so it is never retried blindly. Repeats only
+// happen after Moolre says the number was verified, and always use the
+// same order reference, so a customer cannot be charged twice.
 
 export type PromptResult =
   | { kind: "sent" }
   | { kind: "otp" }
+  | { kind: "verified" }
   | { kind: "uncertain" }
   | { kind: "error"; message: string };
 
@@ -74,17 +75,16 @@ async function callMoolre(body: Record<string, any>): Promise<Reply> {
   };
 }
 
-// What a Moolre answer means. "verified" = the code was accepted,
-// but the prompt still has to be requested.
-function meaning(r: Reply): PromptResult | "verified" {
+// What a Moolre answer means
+function meaning(r: Reply): PromptResult {
   if (r.kind === "noanswer") return { kind: "uncertain" };
   if (r.kind === "bad") return { kind: "error", message: r.message };
 
   const code = r.code;
   const msg = r.message;
 
-  // Code accepted ("Phone number verification successful")
-  if (code === "TP17" || /verification successful/i.test(msg)) return "verified";
+  // Code accepted ("Phone number verification successful"), prompt not sent yet
+  if (code === "TP17" || /verification successful/i.test(msg)) return { kind: "verified" };
 
   // A code is needed, or the code was wrong or expired
   if (code === "TP14" || code === "TP19" || code === "TP15") return { kind: "otp" };
@@ -111,6 +111,7 @@ export async function requestMoolrePrompt(params: {
   externalref: string; // must be unique
   otpcode?: string;
   sessionid?: string; // Uzo USSD session ID, sent only when the switch is on
+  stopAfterVerify?: boolean; // true: report "verified" instead of pushing the prompt now
 }): Promise<PromptResult> {
   const body: Record<string, any> = {
     type: 1,
@@ -136,20 +137,18 @@ export async function requestMoolrePrompt(params: {
     sessionidSent: sendSession,
   });
 
-  // Code accepted: now ask Moolre to push the prompt (same reference)
-  if (result === "verified") {
+  if (result.kind === "verified") {
+    if (params.stopAfterVerify) return result;
+    // Code accepted: now ask Moolre to push the prompt (same reference)
     const second = await callMoolre(body);
     result = meaning(second);
     console.log("Moolre prompt reply after verification", {
       code: second.kind === "reply" ? second.code : second.kind,
     });
-    if (result === "verified") {
-      // Verified twice with no prompt: let the customer check Order Status
-      result = { kind: "uncertain" };
-    }
+    if (result.kind === "verified") result = { kind: "uncertain" };
   }
 
-  return result as PromptResult;
+  return result;
 }
 
 // END OF FILE
