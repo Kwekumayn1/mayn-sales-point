@@ -43,10 +43,10 @@ const UNCERTAIN_TEXT =
 function promptSentText(orderNumber: string, amount: number): string {
   return (
     "Order " +
-    orderNumber +
-    ": approve the GHS " +
+    orderNumber.slice(-6) +
+    ": approve GHS " +
     amount.toFixed(2) +
-    " payment prompt on your phone with your PIN."
+    " on the MoMo prompt.\nMTN: no prompt? Dial *170# or other, go to My Approvals to pay."
   );
 }
 
