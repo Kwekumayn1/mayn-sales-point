@@ -19,11 +19,11 @@ import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
 
 const BASE_CODE = process.env.USSD_BASE_CODE || "*426*240#";
 const OTP_WINDOW_MINUTES = 15;
+const MTN_CHANNEL = "13";
 
-// The MoMo prompt is requested this long after the USSD screen closes,
-// so the phone is free to show it (MTN hides prompts while USSD is open).
+// Telecel and AT: the MoMo prompt is requested this long after the USSD
+// screen closes, so the phone is free to show the pop-up.
 const PROMPT_DELAY_MS = 6000;
-const MTN_HINT = "MTN no prompt? *170#, My Wallet, My Approvals";
 
 // ---------------------------------------------------------------
 // Screens
@@ -39,9 +39,25 @@ function servicesText(cats: { label: string }[]): string {
 const CODE_TEXT = "Mayn Sales Point\nEnter vendor code:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
 const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
+const OTP_TEXT =
+  "Enter OTP code.\nYou can close & copy the code, then redial " +
+  BASE_CODE +
+  " to proceed payment.\n0 Cancel order";
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
 
+// MTN: the request waits in My Approvals
+function mtnApproveText(orderNumber: string, amount: number): string {
+  return (
+    "Order " +
+    orderNumber.slice(-6) +
+    ": GHS " +
+    amount.toFixed(2) +
+    "\nTo pay, dial *170#, choose My Wallet, then My Approvals, and approve it."
+  );
+}
+
+// Telecel and AT: the pop-up comes after this screen closes
 function orderPlacedText(orderNumber: string, amount: number): string {
   return (
     "Order " +
@@ -50,13 +66,12 @@ function orderPlacedText(orderNumber: string, amount: number): string {
     amount.toFixed(2) +
     "\nClose this now. MoMo prompt comes in a few secs.\nCode by SMS instead? Redial " +
     BASE_CODE +
-    ", choose 1.\n" +
-    MTN_HINT
+    ", choose 1."
   );
 }
 
 function codeAcceptedText(): string {
-  return "Code accepted. Close this now. Your MoMo prompt comes in a few secs.\n" + MTN_HINT;
+  return "Code accepted. Close this now. Your MoMo prompt comes in a few secs.";
 }
 
 function promptSentText(orderNumber: string, amount: number): string {
@@ -65,8 +80,7 @@ function promptSentText(orderNumber: string, amount: number): string {
     orderNumber.slice(-6) +
     ": approve GHS " +
     amount.toFixed(2) +
-    " on the MoMo prompt.\n" +
-    MTN_HINT
+    " on the MoMo prompt."
   );
 }
 
@@ -138,8 +152,8 @@ async function sendPaymentLink(
   );
 }
 
-// Asks Moolre for the MoMo prompt a few seconds after the USSD screen
-// has closed, so the phone can show the pop-up.
+// Telecel and AT: asks Moolre for the MoMo prompt a few seconds after
+// the USSD screen has closed, so the phone can show the pop-up.
 type PromptJob = {
   orderNumber: string;
   amount: number;
@@ -315,15 +329,46 @@ async function placeOrder(
     session_id: sessionId,
   });
 
-  // 1) Preferred: a MoMo prompt, sent a few seconds after this screen closes
   const payer = localPhone(msisdn);
   const channel = payer ? channelForNumber(payer) : null;
+
   if (payer && channel) {
-    schedulePrompt(admin, { orderNumber, amount, payer, channel, msisdn, sessionId });
-    return done(orderPlacedText(orderNumber, amount));
+    if (channel === MTN_CHANNEL) {
+      // MTN: request now; it waits in *170# > My Wallet > My Approvals
+      const r = await requestMoolrePrompt({
+        channel,
+        payer,
+        amount: amount.toFixed(2),
+        externalref: orderNumber,
+        sessionid: sessionId,
+      });
+      if (r.kind === "sent" || r.kind === "uncertain" || r.kind === "verified") {
+        return done(mtnApproveText(orderNumber, amount));
+      }
+      if (r.kind === "otp") {
+        // Remember it, so the customer can leave, copy the code and redial
+        await setOtpPending(admin, orderNumber, true);
+        return {
+          message: OTP_TEXT,
+          end: false,
+          state: "otp",
+          data: {
+            ...data,
+            pending: { orderNumber, amount, payer, channel },
+            last: OTP_TEXT,
+          },
+        };
+      }
+      console.error("USSD MTN prompt refused:", r.message);
+      // fall through to the payment link below
+    } else {
+      // Telecel and AT: the pop-up comes after this screen closes
+      schedulePrompt(admin, { orderNumber, amount, payer, channel, msisdn, sessionId });
+      return done(orderPlacedText(orderNumber, amount));
+    }
   }
 
-  // 2) Network not recognised: text a payment link
+  // Fallback: text a payment link
   const sent = await sendPaymentLink(orderNumber, amount, msisdn);
   if (!sent) {
     await cancelPending(admin, orderNumber);
@@ -508,6 +553,8 @@ export async function advance(
     const pending = data.pending;
     if (!pending) return done("Session expired. Please dial again.");
     const orderNumber = String(pending.orderNumber);
+    const amount = Number(pending.amount);
+    const isMtn = String(pending.channel) === MTN_CHANNEL;
     if (input === "0") {
       await cancelPending(admin, orderNumber);
       await setOtpPending(admin, orderNumber, false);
@@ -515,21 +562,22 @@ export async function advance(
     }
     if (!/^[0-9]{3,8}$/.test(input)) return invalid("Enter the code from the SMS.");
 
-    // Only verify the code now; the prompt itself comes after this screen closes
+    // MTN: verify and request now (it waits in My Approvals).
+    // Telecel and AT: only verify now; the pop-up comes after this screen closes.
     const r = await requestMoolrePrompt({
       channel: String(pending.channel),
       payer: String(pending.payer),
-      amount: Number(pending.amount).toFixed(2),
+      amount: amount.toFixed(2),
       externalref: orderNumber,
       otpcode: input,
       sessionid: sessionId,
-      stopAfterVerify: true,
+      stopAfterVerify: !isMtn,
     });
     if (r.kind === "verified") {
       await setOtpPending(admin, orderNumber, false);
       schedulePrompt(admin, {
         orderNumber,
-        amount: Number(pending.amount),
+        amount,
         payer: String(pending.payer),
         channel: String(pending.channel),
         msisdn,
@@ -540,12 +588,12 @@ export async function advance(
     }
     if (r.kind === "sent") {
       await setOtpPending(admin, orderNumber, false);
-      return done(promptSentText(orderNumber, Number(pending.amount)));
+      return done(isMtn ? mtnApproveText(orderNumber, amount) : promptSentText(orderNumber, amount));
     }
     if (r.kind === "otp") return invalid("Wrong or expired code. Try again.");
     if (r.kind === "uncertain") {
       await setOtpPending(admin, orderNumber, false);
-      return done(UNCERTAIN_TEXT);
+      return done(isMtn ? mtnApproveText(orderNumber, amount) : UNCERTAIN_TEXT);
     }
     console.error("USSD OTP step refused:", r.message);
     await cancelPending(admin, orderNumber);
