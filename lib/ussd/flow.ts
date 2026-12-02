@@ -43,7 +43,7 @@ const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
 
 // MTN: shown when Moolre asks for a code (no prompt has gone out yet)
 const OTP_TEXT =
-  "Enter OTP code.\nYou can close USSD & copy the code, then redial " +
+  "Enter verification code.\nYou can close USSD & copy from Moolre sms, then redial " +
   BASE_CODE +
   " to proceed payment.\n0 Cancel order";
 
@@ -52,7 +52,7 @@ const OTP_TEXT =
 const WAIT_TEXT =
   "Enter verification code.\nYou can close USSD & copy the code in the Moolre sms, then redial " +
   BASE_CODE +
-  " to proceed payment.
+  " to proceed payment.\n0 Cancel order";
 
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
