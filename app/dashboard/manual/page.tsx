@@ -1,0 +1,140 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+
+type Entry = {
+  id: string;
+  title: string;
+  body: string;
+  video_url: string | null;
+  audio_url: string | null;
+};
+
+const card = "rounded-2xl border border-line bg-white";
+
+// A YouTube link becomes an embedded player; anything else plays as a video file
+function youTubeId(url: string): string {
+  const m =
+    url.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/) ||
+    url.match(/[?&]v=([A-Za-z0-9_-]{6,})/) ||
+    url.match(/youtube\.com\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/);
+  return m ? m[1] : "";
+}
+
+function VideoBlock({ url }: { url: string }) {
+  const yt = youTubeId(url);
+  if (yt) {
+    return (
+      <div className="relative w-full overflow-hidden rounded-xl bg-black" style={{ paddingTop: "56.25%" }}>
+        <iframe
+          src={"https://www.youtube-nocookie.com/embed/" + yt}
+          title="Manual video"
+          className="absolute inset-0 h-full w-full"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
+      </div>
+    );
+  }
+  return <video src={url} controls playsInline preload="metadata" className="w-full rounded-xl bg-black" />;
+}
+
+export default function ManualPage() {
+  const supabase: any = useMemo(() => createClient(), []);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [openId, setOpenId] = useState("");
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      const { data } = await supabase
+        .from("manual_entries")
+        .select("id, title, body, video_url, audio_url")
+        .eq("published", true)
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true });
+      const list = ((data ?? []) as any[]).map((x) => ({
+        id: String(x.id),
+        title: String(x.title || ""),
+        body: String(x.body || ""),
+        video_url: x.video_url ? String(x.video_url) : null,
+        audio_url: x.audio_url ? String(x.audio_url) : null,
+      }));
+      setEntries(list);
+      if (list.length > 0) setOpenId(list[0].id);
+      setLoading(false);
+    })();
+  }, [supabase]);
+
+  const q = search.trim().toLowerCase();
+  const shown = q
+    ? entries.filter((e) => e.title.toLowerCase().includes(q) || e.body.toLowerCase().includes(q))
+    : entries;
+
+  return (
+    <main className="mx-auto max-w-3xl px-6 py-10">
+      <p className="text-xs uppercase tracking-wide text-ink/50">Mayn Sales Point</p>
+      <h1 className="mt-1 font-display text-2xl text-indigo">Manual</h1>
+      <p className="mt-1 text-sm text-ink/60">How to use the platform. Tap a topic to open it.</p>
+
+      {entries.length > 3 && (
+        <input
+          value={search}
+          onChange={(e: any) => setSearch(e.target.value)}
+          placeholder="Search the manual"
+          className="mt-5 w-full rounded-xl border border-line bg-white px-4 py-3 text-sm"
+        />
+      )}
+
+      {loading ? (
+        <p className="mt-6 text-sm text-ink/50">Loading...</p>
+      ) : shown.length === 0 ? (
+        <div className={card + " mt-6 p-5 text-sm text-ink/60"}>
+          {q ? "Nothing matches your search." : "The manual is coming soon."}
+        </div>
+      ) : (
+        <div className="mt-6 space-y-3">
+          {shown.map((e, i) => {
+            const open = openId === e.id || q !== "";
+            return (
+              <section key={e.id} className={card}>
+                <button
+                  onClick={() => setOpenId(openId === e.id ? "" : e.id)}
+                  className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold/20 text-xs font-bold text-indigo">
+                      {i + 1}
+                    </span>
+                    <span className="font-semibold text-ink">{e.title}</span>
+                  </span>
+                  <span className="text-xs text-ink/50">
+                    {e.video_url ? "Video " : ""}
+                    {e.audio_url ? "Audio " : ""}
+                    {open ? "\u25B2" : "\u25BC"}
+                  </span>
+                </button>
+                {open && (
+                  <div className="space-y-4 border-t border-line px-5 py-4">
+                    {e.video_url && <VideoBlock url={e.video_url} />}
+                    {e.audio_url && (
+                      <div>
+                        <p className="mb-1 text-xs text-ink/50">Listen</p>
+                        <audio src={e.audio_url} controls preload="none" className="w-full" />
+                      </div>
+                    )}
+                    {e.body && <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink/80">{e.body}</p>}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </main>
+  );
+}
+
+// END OF FILE
