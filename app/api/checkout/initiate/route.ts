@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
+import { getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+
+export const dynamic = "force-dynamic";
+
+// The checkout page asks for the service fee so it can show the total
+export async function GET() {
+  const s = await getFeeSettings(createAdminClient());
+  return NextResponse.json({ order_fee: s.orderFee });
+}
 
 export async function POST(request: Request) {
   try {
@@ -41,7 +51,13 @@ export async function POST(request: Request) {
     }
 
     const orderNumber: string = result.order_number;
-    const amount: number = Number(result.unit_price);
+    const price: number = Number(result.unit_price);
+
+    // Service fee on top of the price. If it cannot be saved, it is not charged.
+    const admin: any = createAdminClient();
+    let fee = (await getFeeSettings(admin)).orderFee;
+    if (fee > 0 && !(await recordOrderFee(admin, orderNumber, fee))) fee = 0;
+    const amount: number = round2(price + fee);
 
     const siteUrl = process.env.SITE_URL || request.headers.get("origin") || "";
 
@@ -59,7 +75,7 @@ export async function POST(request: Request) {
         redirect: `${siteUrl}/order-status?number=${orderNumber}`,
       });
 
-      return NextResponse.json({ authorizationUrl, orderNumber });
+      return NextResponse.json({ authorizationUrl, orderNumber, price, fee, total: amount });
     } catch (e: any) {
       return NextResponse.json(
         { error: e.message || "Could not start payment.", orderNumber },
@@ -72,4 +88,6 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-                               }
+}
+
+// END OF FILE
