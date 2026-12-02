@@ -6,9 +6,15 @@ export type FeeSettings = {
   orderFee: number;
   sessionMomoPercent: number;
   paidSmsEnabled: boolean;
+  paidSmsTemplate: string;
 };
 
-const NONE: FeeSettings = { orderFee: 0, sessionMomoPercent: 0, paidSmsEnabled: false };
+const NONE: FeeSettings = {
+  orderFee: 0,
+  sessionMomoPercent: 0,
+  paidSmsEnabled: false,
+  paidSmsTemplate: "",
+};
 let cached: { value: FeeSettings; at: number } | null = null;
 
 export function round2(n: number): number {
@@ -20,7 +26,7 @@ export async function getFeeSettings(admin: any): Promise<FeeSettings> {
   try {
     const { data, error } = await admin
       .from("fee_settings")
-      .select("order_fee, ussd_session_momo_percent, paid_sms_enabled")
+      .select("*")
       .eq("id", 1)
       .maybeSingle();
     if (error || !data) return NONE;
@@ -28,6 +34,7 @@ export async function getFeeSettings(admin: any): Promise<FeeSettings> {
       orderFee: Math.max(0, round2(Number(data.order_fee))),
       sessionMomoPercent: Math.max(0, Number(data.ussd_session_momo_percent) || 0),
       paidSmsEnabled: data.paid_sms_enabled === true,
+      paidSmsTemplate: typeof data.paid_sms_template === "string" ? data.paid_sms_template.trim() : "",
     };
     cached = { value, at: Date.now() };
     return value;
