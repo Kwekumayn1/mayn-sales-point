@@ -37,22 +37,22 @@ function servicesText(cats: { label: string }[]): string {
     "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
   );
 }
-const CODE_TEXT = "Mayn Sales Point\nEnter vendor code:";
+const CODE_TEXT = "Mayn Sales Point\nEnter vendor ID:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
 const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
 
 // MTN: shown when Moolre asks for a code (no prompt has gone out yet)
 const OTP_TEXT =
-  "Enter OTP code.\nYou can close & copy the code, then redial " +
+  "Enter OTP code.\nYou can close USSD & copy the code, then redial " +
   BASE_CODE +
   " to proceed payment.\n0 Cancel order";
 
 // Telecel and AT: shown after ordering. It has a Reply box for the code.
 // No cancel here: the prompt may already be on its way.
 const WAIT_TEXT =
-  "Enter OTP code.\nYou can close & copy the code, then redial " +
+  "Enter verification code.\nYou can close USSD & copy the code in the Moolre sms, then redial " +
   BASE_CODE +
-  " to proceed payment.\nNo code? Close this, the MoMo prompt follows.";
+  " to proceed payment.
 
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
