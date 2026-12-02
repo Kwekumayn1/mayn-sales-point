@@ -17,6 +17,20 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+// The vendor who owns a USSD order (empty if it cannot be found)
+async function pendingVendor(admin: any, orderNumber: string): Promise<string> {
+  try {
+    const { data } = await admin
+      .from("ussd_orders")
+      .select("vendor_id")
+      .eq("order_number", orderNumber)
+      .maybeSingle();
+    return data && data.vendor_id ? String(data.vendor_id) : "";
+  } catch {
+    return "";
+  }
+}
+
 // Health check: open this in a browser with ?key=YOUR_SECRET
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -73,13 +87,21 @@ export async function POST(request: Request) {
       // A payment waiting for its SMS code comes first
       const pending = await findPendingOtp(admin, msisdn);
       if (pending) {
-        const text = resumeText(pending);
-        step = {
-          message: text,
-          end: false,
-          state: "resume",
-          data: { pending, ext: key, last: text },
-        };
+        // Redialling to enter the OTP uses one session from the vendor
+        // whose order is waiting (once per Uzo session, like any dial).
+        const owner = await pendingVendor(admin, pending.orderNumber);
+        const ok = owner ? await chargeSession(admin, owner, sessionId) : true;
+        if (!ok) {
+          step = { message: UNAVAILABLE_TEXT, end: true, state: "done", data: {} };
+        } else {
+          const text = resumeText(pending);
+          step = {
+            message: text,
+            end: false,
+            state: "resume",
+            data: { pending, ext: key, last: text },
+          };
+        }
       } else {
         const vendor = key ? await lookupVendor(admin, key) : null;
         if (vendor) {
