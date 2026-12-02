@@ -1,294 +1,284 @@
-import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
-import ProfitCard from "./profit-card";
-import CopyButton from "./copy-button";
+"use client";
 
-// Kente-style stripe in the colours of the Ghana flag
-const KENTE =
-  "repeating-linear-gradient(90deg, #CE1126 0 16px, #FCD116 16px 32px, #006B3F 32px 48px, #111827 48px 64px)";
+import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
-const TINTS = [
-  { bg: "#FFF4CC", border: "#F0D24F" },
-  { bg: "#E6F4EA", border: "#9AD1AE" },
-  { bg: "#FDE8E8", border: "#F1A5A5" },
-  { bg: "#F1ECE1", border: "#D3C6A6" },
-];
+export default function CheckoutPage() {
+  const [loading, setLoading] = useState(true);
+  const [vendorId, setVendorId] = useState<string | null>(null);
+  const [productId, setProductId] = useState<string | null>(null);
+  const [variantId, setVariantId] = useState<string | null>(null);
+  const [itemLabel, setItemLabel] = useState("");
+  const [vendorName, setVendorName] = useState("");
+  const [displayPrice, setDisplayPrice] = useState<number | null>(null);
+  const [fee, setFee] = useState(0);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [customFields, setCustomFields] = useState<any[]>([]);
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
+  const [notFound, setNotFound] = useState(false);
 
-type Action = { href: string; label: string; icon: string };
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-const VENDOR_ACTIONS: Action[] = [
-  { href: "/dashboard/products", label: "My Prices", icon: "💰" },
-  { href: "/dashboard/my-orders", label: "My Orders", icon: "📦" },
-  { href: "/dashboard/store", label: "My Storefront", icon: "🏪" },
-  { href: "/dashboard/wallet-order", label: "Buy for Customer", icon: "🛒" },
-  { href: "/dashboard/wallet", label: "My Wallet", icon: "👛" },
-  { href: "/dashboard/sms", label: "SMS Marketing", icon: "💬" },
-  { href: "/dashboard/ussd", label: "My USSD", icon: "📲" },
-  { href: "/dashboard/my-listings", label: "Sell own product", icon: "🏷️" },
-];
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get("vendor");
+    const p = params.get("product");
+    const variant = params.get("variant");
+    setVendorId(v);
 
-const LEVEL1_ACTIONS: Action[] = [
-  { href: "/dashboard/affiliates", label: "My Affiliates", icon: "🤝" },
-  { href: "/dashboard/sub-vendors", label: "My Sub-vendors", icon: "👥" },
-];
+    // The service fee added at checkout
+    fetch("/api/checkout/initiate", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        const f = Number(j && j.order_fee);
+        if (f > 0) setFee(f);
+      })
+      .catch(() => {});
 
-const ADMIN_ACTIONS: Action[] = [
-  { href: "/dashboard/admin/products", label: "Manage products", icon: "🧰" },
-  { href: "/dashboard/admin/order-status", label: "Order status", icon: "🚚" },
-  { href: "/dashboard/admin/wallets", label: "Wallet top-ups", icon: "💳" },
-  { href: "/dashboard/admin/withdrawals", label: "Withdrawals", icon: "🏦" },
-  { href: "/dashboard/admin/accounts", label: "Account review", icon: "🔎" },
-  { href: "/dashboard/admin/sms-prices", label: "SMS prices", icon: "✉️" },
-  { href: "/dashboard/admin/ussd-prices", label: "USSD prices", icon: "📞" },
-  { href: "/dashboard/admin/sms-provider", label: "SMS provider", icon: "📡" },
-];
+    if (!v || (!p && !variant)) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
 
-function ordinal(n: number): string {
-  if (n === 1) return "1st";
-  if (n === 2) return "2nd";
-  if (n === 3) return "3rd";
-  return n + "th";
-}
+    if (variant) {
+      setVariantId(variant);
+      void loadVariantDetails(v, variant);
+    } else if (p) {
+      setProductId(p);
+      void loadProductDetails(v, p);
+    }
+  }, []);
 
-function ActionGrid(props: { actions: Action[] }) {
-  return (
-    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {props.actions.map((a, i) => {
-        const t = TINTS[i % TINTS.length];
-        return (
-          <Link
-            key={a.href}
-            href={a.href}
-            className="flex flex-col items-center rounded-2xl p-4 text-center shadow-sm active:scale-95"
-            style={{ background: t.bg, border: "1px solid " + t.border }}
-          >
-            <span className="text-2xl">{a.icon}</span>
-            <span className="mt-2 text-sm font-semibold text-ink">{a.label}</span>
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
+  async function loadProductDetails(v: string, p: string) {
+    const supabase = createClient();
 
-export default async function DashboardPage() {
-  const supabase = createClient();
-  const db: any = supabase;
+    const { data: vendorRow } = await supabase
+      .from("storefronts")
+      .select("full_name")
+      .eq("vendor_id", v)
+      .single();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    const { data: priceRow } = await supabase
+      .from("vendor_prices")
+      .select("selling_price, products(name, image_url)")
+      .eq("vendor_id", v)
+      .eq("product_id", p)
+      .single();
 
-  // Middleware already redirects unauthenticated visitors, but a server
-  // component should never assume - check again before rendering anything.
-  if (!user) {
-    return null;
+    if (!vendorRow || !priceRow) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+
+    setVendorName(vendorRow.full_name ?? "Vendor");
+    setItemLabel((priceRow as any).products?.name ?? "Product");
+    setImageUrl((priceRow as any).products?.image_url ?? null);
+    setDisplayPrice(Number(priceRow.selling_price));
+
+    const { data: fields } = await supabase
+      .from("product_fields")
+      .select("id, label, field_type, is_required")
+      .eq("product_id", p)
+      .order("sort_order");
+    setCustomFields(fields ?? []);
+
+    setLoading(false);
   }
 
-  const { data: profile } = await db
-    .from("profiles")
-    .select("full_name, phone, role, vendor_id")
-    .eq("id", user.id)
-    .single();
+  async function loadVariantDetails(v: string, variantIdParam: string) {
+    const supabase = createClient();
 
-  // Read every wallet row in pages, so balances stay correct even when
-  // a vendor has more than 1000 transactions.
-  const now = new Date();
-  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-  let profit = 0;
-  let purchase = 0;
-  let earnedMonth = 0;
-  for (let from = 0; ; from += 1000) {
-    const { data: rows } = await db
-      .from("wallet_transactions")
-      .select("amount, wallet_type, created_at")
-      .eq("vendor_id", user.id)
-      .range(from, from + 999);
-    const list: any[] = rows ?? [];
-    for (const t of list) {
-      const amt = Number(t.amount);
-      if (t.wallet_type === "profit") {
-        profit += amt;
-        if (amt > 0 && t.created_at && new Date(t.created_at).getTime() >= monthStart) {
-          earnedMonth += amt;
-        }
-      } else if (t.wallet_type === "purchase") {
-        purchase += amt;
+    const { data: vendorRow } = await supabase
+      .from("storefronts")
+      .select("full_name")
+      .eq("vendor_id", v)
+      .single();
+
+    const { data: priceRow } = await supabase
+      .from("vendor_variant_prices")
+      .select(
+        "selling_price, product_variants(name, product_id, products(name, image_url))"
+      )
+      .eq("vendor_id", v)
+      .eq("variant_id", variantIdParam)
+      .single();
+
+    if (!vendorRow || !priceRow) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+
+    const variantInfo = (priceRow as any).product_variants;
+    const productInfo = variantInfo?.products;
+    const pId = variantInfo?.product_id;
+
+    setVendorName(vendorRow.full_name ?? "Vendor");
+    setItemLabel(
+      productInfo?.name ? `${productInfo.name} — ${variantInfo.name}` : variantInfo?.name ?? "Item"
+    );
+    setImageUrl(productInfo?.image_url ?? null);
+    setDisplayPrice(Number(priceRow.selling_price));
+
+    if (pId) {
+      const { data: fields } = await supabase
+        .from("product_fields")
+        .select("id, label, field_type, is_required")
+        .eq("product_id", pId)
+        .order("sort_order");
+      setCustomFields(fields ?? []);
+    }
+
+    setLoading(false);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!vendorId || (!productId && !variantId)) return;
+    setError(null);
+
+    for (const f of customFields) {
+      if (f.is_required && !fieldValues[f.label]?.trim()) {
+        setError(`Please fill in "${f.label}".`);
+        return;
       }
     }
-    if (list.length < 1000) break;
+
+    setSubmitting(true);
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+
+      const res = await fetch("/api/checkout/initiate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorId,
+          productId,
+          variantId,
+          customFieldValues: fieldValues,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      const data = await res.json();
+
+      if (!res.ok || !data.authorizationUrl) {
+        setSubmitting(false);
+        setError(data.error || "Could not start payment. Please try again.");
+        return;
+      }
+
+      window.location.href = data.authorizationUrl;
+    } catch (err: any) {
+      setSubmitting(false);
+      setError(
+        err?.name === "AbortError"
+          ? "The payment request timed out after 20 seconds. Please try again."
+          : err?.message || "Something went wrong starting payment."
+      );
+    }
   }
 
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
+  if (loading) {
+    return (
+      <main className="mx-auto max-w-md px-6 py-16 text-sm text-ink/60">
+        Loading…
+      </main>
+    );
+  }
 
-  const [todayRes, paidRes, smsRes, ussdRes, levelRes, storeRes] = await Promise.all([
-    db
-      .from("orders")
-      .select("id", { count: "exact", head: true })
-      .eq("vendor_id", user.id)
-      .gte("created_at", startOfDay.toISOString()),
-    db
-      .from("orders")
-      .select("id", { count: "exact", head: true })
-      .eq("vendor_id", user.id)
-      .in("status", ["paid", "processed", "delivered", "completed"]),
-    db.rpc("my_sms_balance"),
-    db.rpc("my_ussd_balance"),
-    db.rpc("my_vendor_level"),
-    db.from("storefronts").select("storefront_slug").eq("vendor_id", user.id).maybeSingle(),
-  ]);
-
-  const ordersToday = typeof todayRes.count === "number" ? todayRes.count : 0;
-  const paidOrders = typeof paidRes.count === "number" ? paidRes.count : 0;
-  const smsUnits = typeof smsRes.data === "number" ? smsRes.data : 0;
-  const ussdSessions = typeof ussdRes.data === "number" ? ussdRes.data : 0;
-  const level: number | null = typeof levelRes.data === "number" ? levelRes.data : null;
-  const slug =
-    storeRes.data && storeRes.data.storefront_slug
-      ? String(storeRes.data.storefront_slug).trim()
-      : "";
-
-  const role = String(profile?.role ?? "");
-  const isAdmin = role === "admin" || role === "super_admin";
-  const roleLabel = isAdmin ? (role === "super_admin" ? "Super Admin" : "Admin") : "Vendor";
-
-  const fullName = String(profile?.full_name ?? "").trim();
-  const firstName = fullName.split(/\s+/)[0] || "there";
-  const initialsSource = fullName || user.email || "M";
-  const initials = initialsSource
-    .split(/\s+/)
-    .filter((w: string) => w.length > 0)
-    .slice(0, 2)
-    .map((w: string) => w.charAt(0).toUpperCase())
-    .join("");
-
-  const hour = now.getUTCHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const shortDate = now.toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-
-  const site = (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/+$/, "");
-  const storePath = slug ? "/s/" + slug : "";
-  const storeUrl = slug ? site + storePath : "";
-  const storeShort = storeUrl.replace(/^https?:\/\//, "");
-
-  const actions =
-    isAdmin || level === 1 ? VENDOR_ACTIONS.concat(LEVEL1_ACTIONS) : VENDOR_ACTIONS;
-
-  const stats = [
-    { label: "Orders today", value: ordersToday.toLocaleString(), color: "#CE1126" },
-    { label: "Paid orders", value: paidOrders.toLocaleString(), color: "#006B3F" },
-    { label: "SMS units left", value: smsUnits.toLocaleString(), color: "#FCD116" },
-    { label: "USSD sessions left", value: ussdSessions.toLocaleString(), color: "#111827" },
-  ];
+  if (notFound) {
+    return (
+      <main className="mx-auto max-w-md px-6 py-16">
+        <h1 className="font-display text-2xl text-indigo">Item not found</h1>
+        <p className="mt-3 text-sm text-ink/60">
+          This checkout link looks incomplete or the vendor no longer offers
+          this item.
+        </p>
+      </main>
+    );
+  }
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
-      {/* Compact profile header */}
-      <section
-        className="overflow-hidden rounded-3xl shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #075E54 0%, #0B7A6B 55%, #128C7E 100%)" }}
-      >
-        <div className="h-1.5" style={{ backgroundImage: KENTE }} />
-        <div className="px-4 pb-4 pt-3 text-white">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold"
-              style={{ background: "#FCD116", color: "#064E3B" }}
-            >
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate font-display text-xl leading-tight">
-                {greeting}, {firstName}
-              </h1>
-              <p className="text-[11px] text-white/70">{shortDate}</p>
-            </div>
+    <main className="mx-auto max-w-md px-6 py-16">
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          alt=""
+          className="mb-4 h-48 w-full rounded object-cover"
+        />
+      )}
+      <p className="text-xs uppercase tracking-wide text-ink/50">
+        {vendorName} — Store
+      </p>
+      <h1 className="mt-1 font-display text-2xl text-indigo">{itemLabel}</h1>
+      {displayPrice !== null && (
+        <p className="mt-2 font-display text-lg text-indigo">
+          GH₵{displayPrice.toFixed(2)}
+        </p>
+      )}
+      {displayPrice !== null && fee > 0 && (
+        <div className="mt-3 space-y-1 rounded-xl border border-line px-4 py-3 text-sm">
+          <div className="flex justify-between text-ink/70">
+            <span>Price</span>
+            <span>GH₵{displayPrice.toFixed(2)}</span>
           </div>
-
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">
-            <span className="rounded-full px-2.5 py-0.5" style={{ background: "#FCD116", color: "#064E3B" }}>
-              {roleLabel}
-            </span>
-            {level !== null && (
-              <span className="rounded-full bg-white/20 px-2.5 py-0.5">{ordinal(level)}-level</span>
-            )}
-            <span className="rounded-full bg-white/20 px-2.5 py-0.5">
-              Vendor ID {profile?.vendor_id ?? "not assigned yet"}
-            </span>
+          <div className="flex justify-between text-ink/70">
+            <span>Service fee</span>
+            <span>GH₵{fee.toFixed(2)}</span>
           </div>
-
-          <div className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-xs">
-            <p className="truncate font-semibold">{fullName || "Name not added"}</p>
-            <p className="mt-0.5 truncate text-white/80">
-              {profile?.phone || "No phone"} &middot; {user.email}
-            </p>
+          <div className="flex justify-between border-t border-line pt-1 font-semibold text-indigo">
+            <span>Total to pay</span>
+            <span>GH₵{(Math.round((displayPrice + fee) * 100) / 100).toFixed(2)}</span>
           </div>
-
-          <div className="mt-2 flex items-center gap-2 rounded-xl bg-black/20 px-3 py-2">
-            {slug ? (
-              <div className="flex w-full items-center gap-2">
-                <p className="min-w-0 flex-1 truncate text-xs font-semibold">{storeShort}</p>
-                <CopyButton text={storeUrl || storePath} label="Copy" />
-                <a
-                  href={storeUrl || storePath}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full px-4 py-2 text-xs font-semibold active:scale-95"
-                  style={{ background: "#FCD116", color: "#064E3B" }}
-                >
-                  Open
-                </a>
-              </div>
-            ) : (
-              <p className="text-xs">
-                No store link yet.{" "}
-                <Link href="/dashboard/store" className="font-semibold underline">
-                  Set it now
-                </Link>
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Wallets */}
-      <ProfitCard profit={profit} purchase={purchase} earnedMonth={earnedMonth} />
-
-      {/* Stats */}
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {stats.map((s) => (
-          <div
-            key={s.label}
-            className="rounded-2xl bg-white p-4 shadow-sm"
-            style={{ borderTop: "4px solid " + s.color }}
-          >
-            <p className="text-xs text-ink/60">{s.label}</p>
-            <p className="mt-1 font-display text-2xl text-ink">{s.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Quick actions */}
-      <h2 className="mt-8 font-display text-lg text-indigo">Quick actions</h2>
-      <ActionGrid actions={actions} />
-
-      {isAdmin && (
-        <div>
-          <h2 className="mt-8 font-display text-lg text-indigo">Admin shortcuts</h2>
-          <ActionGrid actions={ADMIN_ACTIONS} />
         </div>
       )}
 
-      <div className="mt-8 rounded-2xl border border-dashed border-line p-4 text-center text-xs text-ink/60">
-        Open the menu (the three lines at the top left) to reach every tool.
-      </div>
+      <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+        {customFields.length === 0 && (
+          <p className="text-sm text-ink/60">
+            No extra details needed — just confirm your purchase below.
+          </p>
+        )}
+
+        {customFields.map((f) => (
+          <div key={f.id}>
+            <label className="text-sm font-medium">
+              {f.label}
+              {f.is_required && " *"}
+            </label>
+            <input
+              required={f.is_required}
+              type={f.field_type === "number" ? "number" : f.field_type}
+              value={fieldValues[f.label] ?? ""}
+              onChange={(e) =>
+                setFieldValues((prev) => ({ ...prev, [f.label]: e.target.value }))
+              }
+              className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
+            />
+          </div>
+        ))}
+
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full rounded-pill bg-indigo py-3 text-sm font-medium text-white hover:bg-indigo-light disabled:opacity-60"
+        >
+          {submitting
+            ? "Redirecting to payment…"
+            : displayPrice !== null && fee > 0
+            ? "Pay GH₵" + (Math.round((displayPrice + fee) * 100) / 100).toFixed(2) + " with Mobile Money"
+            : "Pay with Mobile Money"}
+        </button>
+      </form>
     </main>
   );
 }
