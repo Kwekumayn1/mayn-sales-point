@@ -1,0 +1,105 @@
+// Everything that happens once an order is confirmed paid:
+// remember who paid, send the order to Justice, and text the payer.
+// Each part is separate, so one failing never stops the others.
+import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
+import { dispatchOrder } from "@/lib/suppliers/dispatch";
+import { sendSms } from "@/lib/sms/provider";
+import { getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
+
+type PaidOrder = { id: string; order_number: string; unit_price: any };
+
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const t = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(fallback);
+      }
+    );
+  });
+}
+
+async function findPayer(admin: any, orderNumber: string, callbackPayer: string): Promise<string> {
+  let payer = "";
+  try {
+    payer = await fetchMoolrePayer(orderNumber);
+  } catch {
+    payer = "";
+  }
+  if (!payer) payer = cleanPayer(callbackPayer);
+  if (!payer) {
+    // USSD orders: the number that dialled
+    try {
+      const { data } = await admin
+        .from("ussd_orders")
+        .select("msisdn")
+        .eq("order_number", orderNumber)
+        .maybeSingle();
+      if (data && data.msisdn) payer = cleanPayer(data.msisdn);
+    } catch {
+      // no USSD record
+    }
+  }
+  return payer;
+}
+
+// Sends the "payment received" SMS once per order
+async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
+  const s = await getFeeSettings(admin);
+  if (!s.paidSmsEnabled || !payer) return;
+
+  const claim = await admin
+    .from("paid_sms_log")
+    .insert({ order_number: order.order_number, phone: payer });
+  if (claim.error) return; // already sent (or being sent) for this order
+
+  const total = await orderTotalDue(admin, order.order_number, order.unit_price);
+  const message =
+    "Mayn Sales Point: Payment of GH" +
+    total.toFixed(2) +
+    " received for order " +
+    order.order_number +
+    ". Your order is being processed. Thank you!";
+  const intl = "233" + payer.slice(1);
+  const ok = await withTimeout(sendSms(intl, message, "paid-" + order.order_number), 8000, false);
+  await admin.from("paid_sms_log").update({ sent: ok }).eq("order_number", order.order_number);
+  console.log("paid SMS", order.order_number, ok ? "sent" : "not sent");
+}
+
+export async function afterOrderPaid(admin: any, order: PaidOrder, callbackPayer?: string) {
+  let payer = "";
+  try {
+    payer = await findPayer(admin, order.order_number, callbackPayer || "");
+    if (payer) {
+      await admin
+        .from("order_payers")
+        .upsert(
+          { order_number: order.order_number, payer_number: payer, source: "moolre" },
+          { onConflict: "order_number" }
+        );
+    }
+  } catch (e: any) {
+    console.log("saving payer failed", order.order_number, e && e.message);
+  }
+
+  // Send the order to Justice (does nothing unless auto-send is ON)
+  try {
+    const sent: any = await dispatchOrder(order.id);
+    console.log("justice dispatch", order.order_number, sent.result, sent.note);
+  } catch (e: any) {
+    console.log("justice dispatch crashed", order.order_number, e && e.message);
+  }
+
+  try {
+    await sendPaidSms(admin, order, payer);
+  } catch (e: any) {
+    console.log("paid SMS crashed", order.order_number, e && e.message);
+  }
+}
+
+// END OF FILE
