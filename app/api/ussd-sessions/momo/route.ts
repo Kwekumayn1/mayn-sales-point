@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
 import { confirmUssdMomo } from "@/lib/payments/ussd-pay";
+import { getFeeSettings, sessionMomoFee, round2 } from "@/lib/payments/fees";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -59,12 +60,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "This package is not available." }, { status: 400 });
     }
 
+    // MoMo purchases carry a small fee on top of the package price
+    const fee = sessionMomoFee(amount, await getFeeSettings(admin));
+    const total = round2(amount + fee);
+
     let row: any = null;
     for (let i = 0; i < 5 && !row; i++) {
       const reference = "MSP-U-" + String(Math.floor(100000 + Math.random() * 900000));
       const ins = await admin
         .from("ussd_momo_orders")
-        .insert({ vendor_id: u.user.id, reference, package_id: pkg.id, sessions, amount })
+        .insert({ vendor_id: u.user.id, reference, package_id: pkg.id, sessions, amount, fee })
         .select("id, reference")
         .single();
       if (!ins.error && ins.data) row = ins.data;
@@ -76,11 +81,11 @@ export async function POST(request: Request) {
       const { authorizationUrl } = await initiateMoolrePayment({
         reference: row.reference,
         email: u.user.email || row.reference.toLowerCase() + "@no-email.maynsalespoint.app",
-        amount: amount.toFixed(2),
+        amount: total.toFixed(2),
         callback: siteUrl + "/api/moolre/ussd-webhook",
         redirect: siteUrl + "/dashboard/ussd?momo=" + row.reference,
       });
-      return NextResponse.json({ authorizationUrl, reference: row.reference });
+      return NextResponse.json({ authorizationUrl, reference: row.reference, amount, fee, total });
     } catch (e: any) {
       await admin.from("ussd_momo_orders").delete().eq("id", row.id).eq("status", "pending_payment");
       return NextResponse.json(
