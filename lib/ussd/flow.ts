@@ -30,7 +30,7 @@ const PROMPT_DELAY_MS = 6000;
 // Screens
 // ---------------------------------------------------------------
 export function menuText(name: string): string {
-  return name + "\n1 Buy\n2 Order Status\n3 Help";
+  return name + "\n1 Buy dataa\n2 Order Status\n3 Help";
 }
 function servicesText(cats: { label: string }[]): string {
   return (
