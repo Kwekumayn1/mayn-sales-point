@@ -43,16 +43,16 @@ const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
 
 // MTN: shown when Moolre asks for a code (no prompt has gone out yet)
 const OTP_TEXT =
-  "Enter verification code.\nYou can close USSD & copy from Moolre sms, then redial " +
+  "Enter OTP code.\nYou can close USSD & copy OTP from Moolre sms, then redial " +
   BASE_CODE +
-  " to proceed payment.\n0 Cancel order";
+  " to proceed payment.\n0 Close USSD";
 
 // Telecel and AT: shown after ordering. It has a Reply box for the code.
 // No cancel here: the prompt may already be on its way.
 const WAIT_TEXT =
-  "Enter verification code.\nYou can close USSD & copy the code in the Moolre sms, then redial " +
+  "Enter OTP code.\nYou can close USSD & copy the code in the Moolre sms, then redial " +
   BASE_CODE +
-  " to proceed payment.\n0 Cancel order";
+  " to proceed payment.\n0 Close USSD";
 
 const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
