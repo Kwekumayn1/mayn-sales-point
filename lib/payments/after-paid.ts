@@ -48,6 +48,18 @@ async function findPayer(admin: any, orderNumber: string, callbackPayer: string)
   return payer;
 }
 
+// The phone number of the vendor who owns the order ("" if none saved)
+async function vendorPhoneOf(admin: any, orderId: string): Promise<string> {
+  try {
+    const { data: o } = await admin.from("orders").select("vendor_id").eq("id", orderId).maybeSingle();
+    if (!o || !o.vendor_id) return "";
+    const { data: p } = await admin.from("profiles").select("phone").eq("id", o.vendor_id).maybeSingle();
+    return p && p.phone ? String(p.phone).trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 // Sends the "payment received" SMS once per order
 async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   const s = await getFeeSettings(admin);
@@ -59,12 +71,20 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   if (claim.error) return; // already sent (or being sent) for this order
 
   const total = await orderTotalDue(admin, order.order_number, order.unit_price);
-  const message =
-    "Mayn Sales Point: Payment of GH" +
-    total.toFixed(2) +
-    " received for order " +
-    order.order_number +
-    ". Your order is being processed. Thank you!";
+  const vendorPhone = await vendorPhoneOf(admin, order.id);
+  const message = s.paidSmsTemplate
+    ? s.paidSmsTemplate
+        .split("{vendor_phone}")
+        .join(vendorPhone || "your vendor")
+        .split("{amount}")
+        .join("GH" + total.toFixed(2))
+        .split("{order}")
+        .join(order.order_number)
+    : "Mayn Sales Point: Payment of GH" +
+      total.toFixed(2) +
+      " received for order " +
+      order.order_number +
+      ". Your order is being processed. Thank you!";
   const intl = "233" + payer.slice(1);
   const ok = await withTimeout(sendSms(intl, message, "paid-" + order.order_number), 8000, false);
   await admin.from("paid_sms_log").update({ sent: ok }).eq("order_number", order.order_number);
