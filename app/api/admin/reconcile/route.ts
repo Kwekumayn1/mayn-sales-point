@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupMoolre, judge } from "@/lib/payments/moolre-lookup";
+import { orderTotalDue } from "@/lib/payments/fees";
+import { afterOrderPaid } from "@/lib/payments/after-paid";
+
+export const maxDuration = 60;
 
 const FIELDS =
   "id, order_number, status, unit_price, product_name, variant_name, customer_name, created_at, custom_field_values";
@@ -55,7 +59,8 @@ export async function POST(request: Request) {
   }
 
   const look: any = await lookupMoolre(orderNumber);
-  const verdict = judge(look, order.unit_price);
+  const due = await orderTotalDue(admin, orderNumber, order.unit_price);
+  const verdict = judge(look, due);
 
   if (action === "check") {
     return NextResponse.json({ order, look, verdict });
@@ -80,6 +85,8 @@ export async function POST(request: Request) {
     if (!updated || updated.length === 0) {
       return NextResponse.json({ error: "The order changed while checking. Refresh and try again." }, { status: 409 });
     }
+    // Same follow-up as the webhook: payer, Justice, payment SMS
+    await afterOrderPaid(admin, order as any);
     return NextResponse.json({ ok: true, order_number: orderNumber });
   }
 
