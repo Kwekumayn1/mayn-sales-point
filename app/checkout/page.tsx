@@ -11,6 +11,7 @@ export default function CheckoutPage() {
   const [itemLabel, setItemLabel] = useState("");
   const [vendorName, setVendorName] = useState("");
   const [displayPrice, setDisplayPrice] = useState<number | null>(null);
+  const [fee, setFee] = useState(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<any[]>([]);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
@@ -25,6 +26,15 @@ export default function CheckoutPage() {
     const p = params.get("product");
     const variant = params.get("variant");
     setVendorId(v);
+
+    // The service fee added at checkout
+    fetch("/api/checkout/initiate", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        const f = Number(j && j.order_fee);
+        if (f > 0) setFee(f);
+      })
+      .catch(() => {});
 
     if (!v || (!p && !variant)) {
       setNotFound(true);
@@ -213,6 +223,22 @@ export default function CheckoutPage() {
           GH₵{displayPrice.toFixed(2)}
         </p>
       )}
+      {displayPrice !== null && fee > 0 && (
+        <div className="mt-3 space-y-1 rounded-xl border border-line px-4 py-3 text-sm">
+          <div className="flex justify-between text-ink/70">
+            <span>Price</span>
+            <span>GH₵{displayPrice.toFixed(2)}</span>
+          </div>
+          <div className="flex justify-between text-ink/70">
+            <span>Service fee</span>
+            <span>GH₵{fee.toFixed(2)}</span>
+          </div>
+          <div className="flex justify-between border-t border-line pt-1 font-semibold text-indigo">
+            <span>Total to pay</span>
+            <span>GH₵{(Math.round((displayPrice + fee) * 100) / 100).toFixed(2)}</span>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-4">
         {customFields.length === 0 && (
@@ -246,9 +272,15 @@ export default function CheckoutPage() {
           disabled={submitting}
           className="w-full rounded-pill bg-indigo py-3 text-sm font-medium text-white hover:bg-indigo-light disabled:opacity-60"
         >
-          {submitting ? "Redirecting to payment…" : "Pay with Mobile Money"}
+          {submitting
+            ? "Redirecting to payment…"
+            : displayPrice !== null && fee > 0
+            ? "Pay GH₵" + (Math.round((displayPrice + fee) * 100) / 100).toFixed(2) + " with Mobile Money"
+            : "Pay with Mobile Money"}
         </button>
       </form>
     </main>
   );
 }
+
+// END OF FILE
