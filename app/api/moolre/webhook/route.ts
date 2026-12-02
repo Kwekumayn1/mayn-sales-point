@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupMoolre, judge } from "@/lib/payments/moolre-lookup";
-import { dispatchOrder } from "@/lib/suppliers/dispatch";
-import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
+import { cleanPayer } from "@/lib/payments/moolre-payer";
+import { orderTotalDue } from "@/lib/payments/fees";
+import { afterOrderPaid } from "@/lib/payments/after-paid";
 
 export const maxDuration = 60;
 
@@ -85,10 +86,12 @@ export async function POST(request: Request) {
 
   // Never trust the webhook body alone. Ask Moolre directly, and try a few
   // times because the status can lag a moment behind the webhook.
+  // The amount due is the price plus any service fee
+  const due = await orderTotalDue(admin, reference, order.unit_price);
   let verdict: any = { code: "error", text: "No check done." };
   for (let attempt = 1; attempt <= 3; attempt++) {
     const look = await lookupMoolre(reference);
-    verdict = judge(look, order.unit_price);
+    verdict = judge(look, due);
     console.log("moolre webhook check", attempt, reference, verdict.code);
     if (verdict.code === "paid_ok" || verdict.code === "paid_mismatch") break;
     if (attempt < 3) await wait(2000);
@@ -96,40 +99,22 @@ export async function POST(request: Request) {
 
   if (verdict.code === "paid_ok") {
     // This update fires the existing profit-crediting trigger.
-    const { error: upErr } = await admin
+    const { data: changed, error: upErr } = await admin
       .from("orders")
       .update({ status: "paid" })
       .eq("id", order.id)
-      .eq("status", "pending_payment");
+      .eq("status", "pending_payment")
+      .select("id");
     if (upErr) {
       console.log("moolre webhook update failed", reference, upErr.message);
       return NextResponse.json({ error: "Could not update order." }, { status: 500 });
     }
-
-    // Remember who paid, so a refund can go to the right number.
-    // Moolre's own answer comes first; the callback is the fallback.
-    try {
-      let payer = await fetchMoolrePayer(reference);
-      if (!payer) payer = pickPayer(payload);
-      if (payer) {
-        await admin
-          .from("order_payers")
-          .upsert(
-            { order_number: reference, payer_number: payer, source: "moolre" },
-            { onConflict: "order_number" }
-          );
-      }
-    } catch (e: any) {
-      console.log("saving payer failed", reference, e && e.message);
+    if (!changed || changed.length === 0) {
+      return NextResponse.json({ ok: true, note: "Already processed." });
     }
 
-    // Send the order to Justice (does nothing unless auto-send is ON).
-    try {
-      const sent: any = await dispatchOrder(order.id);
-      console.log("justice dispatch", reference, sent.result, sent.note);
-    } catch (e: any) {
-      console.log("justice dispatch crashed", reference, e && e.message);
-    }
+    // Remember who paid, send to Justice, and text the payer
+    await afterOrderPaid(admin, order as any, pickPayer(payload));
 
     return NextResponse.json({ ok: true });
   }
