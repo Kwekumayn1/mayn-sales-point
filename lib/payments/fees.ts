@@ -1,0 +1,76 @@
+// Platform fees, read from the fee_settings table.
+// If the settings cannot be read, no fee is charged and no SMS is sent,
+// so a database problem can never make a customer pay a wrong amount.
+
+export type FeeSettings = {
+  orderFee: number;
+  sessionMomoPercent: number;
+  paidSmsEnabled: boolean;
+};
+
+const NONE: FeeSettings = { orderFee: 0, sessionMomoPercent: 0, paidSmsEnabled: false };
+let cached: { value: FeeSettings; at: number } | null = null;
+
+export function round2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+export async function getFeeSettings(admin: any): Promise<FeeSettings> {
+  if (cached && Date.now() - cached.at < 30000) return cached.value;
+  try {
+    const { data, error } = await admin
+      .from("fee_settings")
+      .select("order_fee, ussd_session_momo_percent, paid_sms_enabled")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error || !data) return NONE;
+    const value: FeeSettings = {
+      orderFee: Math.max(0, round2(Number(data.order_fee))),
+      sessionMomoPercent: Math.max(0, Number(data.ussd_session_momo_percent) || 0),
+      paidSmsEnabled: data.paid_sms_enabled === true,
+    };
+    cached = { value, at: Date.now() };
+    return value;
+  } catch {
+    return NONE;
+  }
+}
+
+// The fee on a MoMo purchase of USSD sessions
+export function sessionMomoFee(price: number, s: FeeSettings): number {
+  return round2((Number(price) * s.sessionMomoPercent) / 100);
+}
+
+// Saves an order's service fee. Returns false if it could not be saved,
+// in which case the caller must not charge it.
+export async function recordOrderFee(admin: any, orderNumber: string, fee: number): Promise<boolean> {
+  if (!(fee > 0)) return false;
+  try {
+    const { error } = await admin
+      .from("order_fees")
+      .upsert({ order_number: orderNumber, fee: round2(fee) }, { onConflict: "order_number" });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function orderFeeOf(admin: any, orderNumber: string): Promise<number> {
+  try {
+    const { data } = await admin
+      .from("order_fees")
+      .select("fee")
+      .eq("order_number", orderNumber)
+      .maybeSingle();
+    return data ? round2(Number(data.fee)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// What the customer must pay for an order: its price plus any service fee
+export async function orderTotalDue(admin: any, orderNumber: string, unitPrice: any): Promise<number> {
+  return round2(Number(unitPrice) + (await orderFeeOf(admin, orderNumber)));
+}
+
+// END OF FILE
