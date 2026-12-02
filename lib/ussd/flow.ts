@@ -1,580 +1,287 @@
-import { waitUntil } from "@vercel/functions";
-import {
-  requestMoolrePrompt,
-  channelForNumber,
-} from "@/lib/payments/moolre-prompt";
-import type { Item, Step } from "@/lib/ussd/core";
-import {
-  MAX_ORDERS_PER_HOUR,
-  localPhone,
-  siteShort,
-  lookupVendor,
-  getCategories,
-  renderPackages,
-  orderStatusText,
-} from "@/lib/ussd/core";
-import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sendSms as sendSmsViaProviders } from "@/lib/sms/provider";
 
-// This flow never sends SMS. Payment is only by MoMo prompt
-// (MTN: approved in *170# > My Wallet > My Approvals).
+export const PAGE_SIZE = 5;
+export const MAX_ORDERS_PER_HOUR = 5;
 
-const BASE_CODE = process.env.USSD_BASE_CODE || "*426*240#";
-const OTP_WINDOW_MINUTES = 15;
-const MTN_CHANNEL = "13";
-
-// Telecel and AT: the MoMo prompt is requested this long after the order,
-// so the customer has time to close the screen and the phone can show it.
-const PROMPT_DELAY_MS = 6000;
-
-// ---------------------------------------------------------------
-// Screens
-// ---------------------------------------------------------------
-export function menuText(name: string): string {
-  return name + "\n1 Buy dataa\n2 Order Status\n3 Help";
-}
-function servicesText(cats: { label: string }[]): string {
-  return (
-    "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
-  );
-}
-const CODE_TEXT = "Mayn Sales Point\nEnter vendor ID:";
-const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
-const OTHER_TEXT = "Enter recipient number\n(e.g. 0241234567)\n0 Back";
-
-// MTN: shown when Moolre asks for a code (no prompt has gone out yet)
-const OTP_TEXT =
-  "Enter OTP code.\nYou can close USSD screen & copy OTP from Moolre sms, then redial " +
-  BASE_CODE +
-  " to proceed payment.\n0 Close USSD screen";
-
-// Telecel and AT: shown after ordering. It has a Reply box for the code.
-// No cancel here: the prompt may already be on its way.
-const WAIT_TEXT =
-  "Enter OTP code.\nYou can close USSD screen & copy the code in the Moolre sms, then redial " +
-  BASE_CODE +
-  " to proceed payment.\n0 Close USSD screen";
-
-const UNCERTAIN_TEXT =
-  "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
-const NOT_STARTED_TEXT = "Could not start payment. Please try again later.";
-
-// MTN: the request waits in My Approvals
-function mtnApproveText(orderNumber: string, amount: number): string {
-  return (
-    "Order " +
-    orderNumber.slice(-6) +
-    ": GHS " +
-    amount.toFixed(2) +
-    "\nTo pay, dial *170#, choose My Wallet, then My Approvals, and approve it."
-  );
-}
-
-function codeAcceptedText(): string {
-  return "Code accepted. Close this now. Your MoMo prompt comes in a few secs.";
-}
-
-function promptSentText(orderNumber: string, amount: number): string {
-  return (
-    "Order " +
-    orderNumber.slice(-6) +
-    ": approve GHS " +
-    amount.toFixed(2) +
-    " on the MoMo prompt."
-  );
-}
-
-function otpResumeText(orderNumber: string): string {
-  return "Enter OTP code for order " + orderNumber.slice(-6) + ":\n0 Cancel order";
-}
-
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function cancelPending(admin: any, orderNumber: string) {
-  try {
-    await admin
-      .from("orders")
-      .delete()
-      .eq("order_number", orderNumber)
-      .eq("status", "pending_payment");
-  } catch {
-    // nothing more to do
-  }
-}
-
-async function setOtpPending(admin: any, orderNumber: string, pending: boolean) {
-  try {
-    await admin
-      .from("ussd_orders")
-      .update(
-        pending
-          ? { otp_pending: true, otp_requested_at: new Date().toISOString() }
-          : { otp_pending: false }
-      )
-      .eq("order_number", orderNumber);
-  } catch {
-    // tracking only, never blocks the customer
-  }
-}
-
-// Telecel and AT: asks Moolre for the MoMo prompt a few seconds later,
-// so the customer can close the screen and the phone can show the pop-up.
-type PromptJob = {
-  orderNumber: string;
-  amount: number;
-  payer: string;
-  channel: string;
-  sessionId: string;
-  otpcode?: string;
+export type Item = {
+  kind: "variant" | "product";
+  id: string;
+  label: string;
+  price: number;
+  field: string;
 };
+export type Step = { message: string; end: boolean; state: string; data: any };
 
-function schedulePrompt(admin: any, job: PromptJob) {
-  const work = (async () => {
-    await sleep(PROMPT_DELAY_MS);
-    const r = await requestMoolrePrompt({
-      channel: job.channel,
-      payer: job.payer,
-      amount: job.amount.toFixed(2),
-      externalref: job.orderNumber,
-      otpcode: job.otpcode,
-      sessionid: job.sessionId,
-    });
-    console.log("USSD deferred prompt", {
-      order: job.orderNumber,
-      result: r.kind,
-      withCode: !!job.otpcode,
-    });
-    if (r.kind === "sent") {
-      await setOtpPending(admin, job.orderNumber, false);
-      return;
-    }
-    if (r.kind === "otp") {
-      // Moolre texts a code; the customer types it or redials and chooses 1
-      await setOtpPending(admin, job.orderNumber, true);
-      return;
-    }
-    if (r.kind === "uncertain" || r.kind === "verified") return;
-    console.error("USSD deferred prompt refused:", r.message);
-    await cancelPending(admin, job.orderNumber);
-  })().catch((e: any) => {
-    console.error("USSD deferred prompt crashed:", e && e.message);
+// Uzo: 2 = continuing response, 17 = final response
+export function reply(message: string, end: boolean) {
+  return NextResponse.json({
+    message: message.slice(0, 182),
+    ussdServiceOp: end ? 17 : 2,
   });
-  try {
-    waitUntil(work);
-  } catch {
-    // not running on Vercel: the job still runs
-  }
 }
 
-// ---------------------------------------------------------------
-// A payment waiting to be paid
-// ---------------------------------------------------------------
-export type PendingPay = {
-  orderNumber: string;
-  amount: number;
-  payer: string;
-  channel: string;
-};
-
-// MTN: request now; it waits in *170# > My Wallet > My Approvals
-async function mtnPromptNow(
-  admin: any,
-  data: any,
-  p: PendingPay,
-  sessionId: string
-): Promise<Step> {
-  const done = (message: string): Step => ({ message, end: true, state: "done", data });
-  const r = await requestMoolrePrompt({
-    channel: p.channel,
-    payer: p.payer,
-    amount: p.amount.toFixed(2),
-    externalref: p.orderNumber,
-    sessionid: sessionId,
-  });
-  if (r.kind === "sent" || r.kind === "uncertain" || r.kind === "verified") {
-    return done(mtnApproveText(p.orderNumber, p.amount));
-  }
-  if (r.kind === "otp") {
-    // Remember it, so the customer can leave, copy the code and redial
-    await setOtpPending(admin, p.orderNumber, true);
-    return {
-      message: OTP_TEXT,
-      end: false,
-      state: "otp",
-      data: { ...data, pending: p, last: OTP_TEXT },
-    };
-  }
-  console.error("USSD MTN prompt refused:", r.message);
-  await cancelPending(admin, p.orderNumber);
-  return done(NOT_STARTED_TEXT);
+export function keyOk(given: string | null): boolean {
+  const secret = process.env.USSD_SECRET || "";
+  if (!secret || !given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }
 
-export async function findPendingOtp(admin: any, msisdn: string): Promise<PendingPay | null> {
-  if (!msisdn) return null;
+export function getAdmin(): any {
   try {
-    const since = new Date(Date.now() - OTP_WINDOW_MINUTES * 60 * 1000).toISOString();
-    const { data: rows } = await admin
-      .from("ussd_orders")
-      .select("order_number")
-      .eq("msisdn", msisdn)
-      .eq("otp_pending", true)
-      .gte("otp_requested_at", since)
-      .order("otp_requested_at", { ascending: false })
-      .limit(1);
-    const row = rows && rows[0];
-    if (!row) return null;
-    const orderNumber = String(row.order_number);
-
-    const { data: o } = await admin
-      .from("orders")
-      .select("status, unit_price")
-      .eq("order_number", orderNumber)
-      .maybeSingle();
-    if (!o || o.status !== "pending_payment") {
-      await setOtpPending(admin, orderNumber, false);
-      return null;
-    }
-
-    const payer = localPhone(msisdn);
-    const channel = payer ? channelForNumber(payer) : null;
-    if (!payer || !channel) return null;
-    return { orderNumber, amount: Number(o.unit_price), payer, channel };
+    return createAdminClient();
   } catch {
     return null;
   }
 }
 
-export function resumeText(p: PendingPay): string {
+// 233XXXXXXXXX, or "" when not a valid Ghana number
+export function normalizePhone(raw: string): string {
+  let d = String(raw || "").replace(/\D/g, "");
+  if (d.indexOf("00233") === 0) d = d.slice(2);
+  if (d.indexOf("233") === 0 && d.length === 12) return d;
+  if (d.charAt(0) === "0" && d.length === 10) return "233" + d.slice(1);
+  if (d.length === 9) return "233" + d;
+  return "";
+}
+
+// 0XXXXXXXXX, or null
+export function localPhone(raw: string): string | null {
+  const n = normalizePhone(raw);
+  return n ? "0" + n.slice(3) : null;
+}
+
+export function siteShort(): string {
+  const raw = process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "";
+  return raw.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+}
+
+// The vendor's extension from the dialled code, e.g. *426*116# gives 116
+export function extractExtension(body: any): string {
+  const candidates = [String(body?.ussdString ?? ""), String(body?.code ?? "")];
+  for (const c of candidates) {
+    const m = c.trim().match(/^\*\d+\*(\d{1,8})#?$/);
+    if (m) return m[1];
+  }
+  return "";
+}
+
+export async function lookupVendor(
+  admin: any,
+  code: string
+): Promise<{ id: string; name: string } | null> {
+  const digits = String(code || "").trim();
+  if (!/^[0-9]{1,8}$/.test(digits)) return null;
+  const { data: p } = await admin
+    .from("profiles")
+    .select("id, full_name, blocked")
+    .eq("vendor_id", digits)
+    .maybeSingle();
+  if (!p || p.blocked === true) return null;
+  const name = String(p.full_name || "Mayn Sales Point").trim().slice(0, 24);
+  return { id: String(p.id), name: name || "Mayn Sales Point" };
+}
+
+export async function getCategories(
+  admin: any
+): Promise<{ id: string; label: string }[]> {
+  const { data } = await admin
+    .from("product_categories")
+    .select("id, ussd_label, ussd_sort")
+    .not("ussd_label", "is", null)
+    .order("ussd_sort", { ascending: true });
+  return ((data ?? []) as any[])
+    .filter((c) => c.ussd_label && String(c.ussd_label).trim() !== "")
+    .map((c) => ({ id: String(c.id), label: String(c.ussd_label).trim() }));
+}
+
+function isPhoneField(f: any): boolean {
+  const label = String(f.label || "");
+  if (/card/i.test(label)) return false;
   return (
-    "Mayn Sales Point\nYou have a payment waiting: GHS " +
-    p.amount.toFixed(2) +
-    " (order " +
-    p.orderNumber.slice(-6) +
-    ").\n1 Enter OTP code\n2 Start a new order"
+    f.field_type === "tel" ||
+    /(number|phone|tel|beneficiary|mobile|contact|recipient)/i.test(label)
   );
 }
 
-// ---------------------------------------------------------------
-// Placing the order
-// ---------------------------------------------------------------
-async function placeOrder(
+// Everything this vendor sells in one network category, cheapest first
+async function getItems(
   admin: any,
-  data: any,
-  msisdn: string,
-  sessionId: string
-): Promise<Step> {
-  const done = (message: string): Step => ({
-    message,
-    end: true,
-    state: "done",
-    data,
-  });
-  const item: Item = data.item;
-  const recipient: string = data.recipient;
+  vendorId: string,
+  categoryId: string
+): Promise<Item[]> {
+  const { data: prods } = await admin
+    .from("products")
+    .select("id, name")
+    .eq("category_id", categoryId)
+    .eq("is_active", true);
+  const products: any[] = prods ?? [];
+  if (products.length === 0) return [];
+  const pids = products.map((p) => p.id);
 
-  if (!msisdn) return done("We could not read your number. Please try again.");
-
-  // Payment needs a MoMo network we can prompt
-  const payer = localPhone(msisdn);
-  const channel = payer ? channelForNumber(payer) : null;
-  if (!payer || !channel) {
-    return done("Sorry, USSD payment is not available for your network yet. Please buy on the website.");
+  // Only products that ask for exactly one thing: a phone number
+  const { data: fieldRows } = await admin
+    .from("product_fields")
+    .select("product_id, label, field_type")
+    .in("product_id", pids);
+  const fieldCount: Record<string, number> = {};
+  const phoneLabel: Record<string, string> = {};
+  for (const f of (fieldRows ?? []) as any[]) {
+    const pid = String(f.product_id);
+    fieldCount[pid] = (fieldCount[pid] || 0) + 1;
+    if (isPhoneField(f)) phoneLabel[pid] = String(f.label);
   }
+  const eligible = products.filter(
+    (p) => fieldCount[String(p.id)] === 1 && phoneLabel[String(p.id)]
+  );
+  if (eligible.length === 0) return [];
+  const eids = eligible.map((p) => p.id);
 
-  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count } = await admin
-    .from("ussd_orders")
-    .select("id", { count: "exact", head: true })
-    .eq("msisdn", msisdn)
-    .gte("created_at", since);
-  if ((count ?? 0) >= MAX_ORDERS_PER_HOUR) {
-    return done("Too many orders. Please try again later.");
-  }
+  const { data: variantRows } = await admin
+    .from("product_variants")
+    .select("id, name, product_id, is_active")
+    .in("product_id", eids);
+  const variants: any[] = variantRows ?? [];
 
-  const fields: Record<string, string> = {};
-  fields[item.field] = recipient;
-
-  const rpc =
-    item.kind === "variant"
-      ? await admin.rpc("create_variant_order", {
-          p_vendor_id: data.vendorId,
-          p_variant_id: item.id,
-          p_custom_field_values: fields,
-        })
-      : await admin.rpc("create_order", {
-          p_vendor_id: data.vendorId,
-          p_product_id: item.id,
-          p_custom_field_values: fields,
-        });
-  if (rpc.error) {
-    console.error("USSD create order failed:", rpc.error.message);
-    return done("Sorry, this item is not available right now.");
-  }
-  const row: any = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
-  if (!row || !row.order_number) {
-    return done("Could not create your order. Please try again.");
-  }
-  const orderNumber = String(row.order_number);
-  const amount = Number(row.unit_price);
-
-  // The price must still be what the customer confirmed
-  if (Math.abs(amount - item.price) >= 0.005) {
-    await cancelPending(admin, orderNumber);
-    return done("The price has changed. Please dial again.");
-  }
-
-  await admin.from("ussd_orders").insert({
-    order_number: orderNumber,
-    msisdn,
-    vendor_id: data.vendorId,
-    session_id: sessionId,
-  });
-
-  const pending: PendingPay = { orderNumber, amount, payer, channel };
-
-  // MTN: request now; the customer approves in *170# > My Approvals
-  if (channel === MTN_CHANNEL) {
-    return await mtnPromptNow(admin, data, pending, sessionId);
-  }
-
-  // Telecel and AT: the prompt follows in a few seconds. This screen has a
-  // Reply box, so a customer who gets a code can type it straight in.
-  schedulePrompt(admin, { orderNumber, amount, payer, channel, sessionId });
-  return {
-    message: WAIT_TEXT,
-    end: false,
-    state: "otp",
-    data: { ...data, pending, deferred: true, last: WAIT_TEXT },
-  };
-}
-
-function confirmStep(
-  show: (st: string, message: string, d: any) => Step,
-  data: any,
-  phone: string
-): Step {
-  const item: Item = data.item;
-  const text =
-    "Confirm Order\nAmount: " +
-    item.price.toFixed(2) +
-    " GHS\nRecipient: " +
-    phone +
-    "\n1 Confirm\n2 Cancel";
-  return show("confirm", text, { ...data, recipient: phone });
-}
-
-// ---------------------------------------------------------------
-// The menu: where the user is + what they pressed = what to show next
-// ---------------------------------------------------------------
-export async function advance(
-  admin: any,
-  state: string,
-  data: any,
-  input: string,
-  msisdn: string,
-  sessionId: string
-): Promise<Step> {
-  const show = (st: string, message: string, d: any): Step => ({
-    message,
-    end: false,
-    state: st,
-    data: { ...d, last: message },
-  });
-  const done = (message: string): Step => ({
-    message,
-    end: true,
-    state: "done",
-    data,
-  });
-  const invalid = (extra?: string): Step => ({
-    message: (extra || "Invalid choice.") + "\n" + (data.last || ""),
-    end: false,
-    state,
-    data,
-  });
-  const n = /^[0-9]{1,2}$/.test(input) ? parseInt(input, 10) : -1;
-
-  // Dialled back with a payment waiting for its SMS code
-  if (state === "resume") {
-    const pending = data.pending;
-    if (n === 1 && pending) {
-      return show("otp", otpResumeText(String(pending.orderNumber)), { pending });
+  const vprice: Record<string, number> = {};
+  if (variants.length > 0) {
+    const { data: vp } = await admin
+      .from("vendor_variant_prices")
+      .select("variant_id, selling_price")
+      .eq("vendor_id", vendorId)
+      .in(
+        "variant_id",
+        variants.map((v) => v.id)
+      );
+    for (const r of (vp ?? []) as any[]) {
+      vprice[String(r.variant_id)] = Number(r.selling_price);
     }
-    if (n === 2) {
-      const key = String(data.ext || "");
-      if (key) {
-        const v = await lookupVendor(admin, key);
-        if (v) {
-          const ok = await chargeSession(admin, v.id, sessionId);
-          if (!ok) return done(UNAVAILABLE_TEXT);
-          return show("menu", menuText(v.name), { vendorId: v.id, vendorName: v.name });
-        }
-      }
-      return show("code", CODE_TEXT, {});
-    }
-    return invalid();
+  }
+  const pprice: Record<string, number> = {};
+  const { data: pp } = await admin
+    .from("vendor_prices")
+    .select("product_id, selling_price")
+    .eq("vendor_id", vendorId)
+    .in("product_id", eids);
+  for (const r of (pp ?? []) as any[]) {
+    pprice[String(r.product_id)] = Number(r.selling_price);
   }
 
-  if (state === "code") {
-    const v = await lookupVendor(admin, input);
-    if (!v) {
-      return {
-        message: "Invalid vendor code.\nEnter vendor code:",
-        end: false,
-        state: "code",
-        data,
-      };
-    }
-    // One session is charged to this vendor (once per Uzo session)
-    const ok = await chargeSession(admin, v.id, sessionId);
-    if (!ok) return done(UNAVAILABLE_TEXT);
-    return show("menu", menuText(v.name), { vendorId: v.id, vendorName: v.name });
-  }
-
-  if (state === "menu") {
-    if (n === 1) {
-      const cats = await getCategories(admin);
-      if (cats.length === 0) return done("No services available right now.");
-      return show("service", servicesText(cats), { ...data, cats });
-    }
-    if (n === 2) return done(await orderStatusText(admin, msisdn));
-    if (n === 3) {
-      return done("For help, contact your vendor or visit " + siteShort() + ".");
-    }
-    return invalid();
-  }
-
-  if (state === "service") {
-    const cats: any[] = data.cats || [];
-    if (n === 0) return show("menu", menuText(data.vendorName), data);
-    if (n >= 1 && n <= cats.length) {
-      const nd = { ...data, categoryId: cats[n - 1].id };
-      const r = await renderPackages(admin, nd, 1);
-      if (!r) return invalid("No packages available.");
-      return show("package", r.text, {
-        ...nd,
-        pageItems: r.pageItems,
-        page: r.page,
-        hasMore: r.hasMore,
-      });
-    }
-    return invalid();
-  }
-
-  if (state === "package") {
-    const pageItems: Item[] = data.pageItems || [];
-    if (n === 0) {
-      if (data.hasMore) {
-        const r = await renderPackages(admin, data, (data.page || 1) + 1);
-        if (r) {
-          return show("package", r.text, {
-            ...data,
-            pageItems: r.pageItems,
-            page: r.page,
-            hasMore: r.hasMore,
+  const items: Item[] = [];
+  for (const p of eligible) {
+    const pid = String(p.id);
+    const field = phoneLabel[pid];
+    const vs = variants.filter((v) => String(v.product_id) === pid);
+    if (vs.length > 0) {
+      for (const v of vs) {
+        const price = vprice[String(v.id)];
+        if (v.is_active === true && price > 0) {
+          items.push({
+            kind: "variant",
+            id: String(v.id),
+            label: String(v.name).trim().slice(0, 22),
+            price,
+            field,
           });
         }
       }
-      return show("service", servicesText(data.cats || []), data);
-    }
-    if (n >= 1 && n <= pageItems.length) {
-      return show("recipient", RECIPIENT_TEXT, { ...data, item: pageItems[n - 1] });
-    }
-    return invalid();
-  }
-
-  if (state === "recipient") {
-    if (n === 0) {
-      const r = await renderPackages(admin, data, data.page || 1);
-      if (r) {
-        return show("package", r.text, {
-          ...data,
-          pageItems: r.pageItems,
-          page: r.page,
-          hasMore: r.hasMore,
+    } else {
+      const price = pprice[pid];
+      if (price > 0) {
+        items.push({
+          kind: "product",
+          id: pid,
+          label: String(p.name).trim().slice(0, 22),
+          price,
+          field,
         });
       }
-      return show("service", servicesText(data.cats || []), data);
     }
-    if (n === 1) {
-      const phone = localPhone(msisdn);
-      if (!phone) return invalid("Could not read your number.");
-      return confirmStep(show, data, phone);
-    }
-    if (n === 2) return show("other", OTHER_TEXT, data);
-    return invalid();
   }
+  items.sort((a, b) => a.price - b.price || a.label.localeCompare(b.label));
+  return items;
+}
 
-  if (state === "other") {
-    if (input === "0") return show("recipient", RECIPIENT_TEXT, data);
-    const phone = localPhone(input);
-    if (!phone) return invalid("Invalid number.");
-    return confirmStep(show, data, phone);
+export async function renderPackages(admin: any, data: any, page: number) {
+  const items = await getItems(admin, data.vendorId, data.categoryId);
+  if (items.length === 0) return null;
+  const pages = Math.ceil(items.length / PAGE_SIZE);
+  const p = Math.min(Math.max(page, 1), pages);
+  const slice = items.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
+  const hasMore = p < pages;
+  // Each line reads "1 GH5.00 - 1": number, price, hyphen, then the package.
+  // "1GB" is shown as "1", "2GB" as "2", "1.5GB" as "1.5".
+  const build = (maxLabel: number) => {
+    const lines = slice.map(
+      (it, i) =>
+        String(i + 1) +
+        " GH" +
+        it.price.toFixed(2) +
+        " - " +
+        it.label.replace(/(\d+(?:\.\d+)?)\s*gb\b/gi, "$1").slice(0, maxLabel).trim()
+    );
+    return "Select package\n" + lines.join("\n") + "\n" + (hasMore ? "0 More" : "0 Back");
+  };
+  // Long names are shortened only if the screen would pass the 182-character limit
+  let text = build(22);
+  for (let max = 20; text.length > 182 && max >= 8; max -= 2) text = build(max);
+  return { text, pageItems: slice, page: p, hasMore };
+}
+
+function statusLabel(s: string): string {
+  if (s === "pending_payment") return "Awaiting payment";
+  if (s === "paid" || s === "processed") return "Processing";
+  if (s === "delivered" || s === "completed") return "Delivered";
+  return s;
+}
+
+export async function orderStatusText(
+  admin: any,
+  msisdn: string
+): Promise<string> {
+  const none = "No orders found for this number.";
+  if (!msisdn) return none;
+  const { data: rows } = await admin
+    .from("ussd_orders")
+    .select("order_number")
+    .eq("msisdn", msisdn)
+    .order("created_at", { ascending: false })
+    .limit(3);
+  const nums = ((rows ?? []) as any[]).map((r) => String(r.order_number));
+  if (nums.length === 0) return none;
+  const { data: orders } = await admin
+    .from("orders")
+    .select("order_number, status, unit_price")
+    .in("order_number", nums);
+  const byNumber: Record<string, any> = {};
+  for (const o of (orders ?? []) as any[]) {
+    byNumber[String(o.order_number)] = o;
   }
-
-  if (state === "confirm") {
-    if (n === 2) return done("Order cancelled.");
-    if (n === 1) return await placeOrder(admin, data, msisdn, sessionId);
-    return invalid();
+  const lines: string[] = [];
+  for (const n of nums) {
+    const o = byNumber[n];
+    if (!o) continue;
+    lines.push(
+      n.slice(-6) + " GH" + Number(o.unit_price).toFixed(2) + " " + statusLabel(String(o.status))
+    );
   }
+  return lines.length > 0 ? "Your recent orders\n" + lines.join("\n") : none;
+}
 
-  if (state === "otp") {
-    const pending = data.pending;
-    if (!pending) return done("Session expired. Please dial again.");
-    const orderNumber = String(pending.orderNumber);
-    const amount = Number(pending.amount);
-    const isMtn = String(pending.channel) === MTN_CHANNEL;
-    if (input === "0") {
-      if (data.deferred) {
-        // The prompt may already be on its way, so the order is kept
-        return done("No problem. If a MoMo prompt comes, you can decline it.");
-      }
-      await cancelPending(admin, orderNumber);
-      await setOtpPending(admin, orderNumber, false);
-      return done("Order cancelled.");
-    }
-    if (!/^[0-9]{3,8}$/.test(input)) return invalid("Enter the code from the SMS.");
-
-    // MTN: verify and request now (it waits in My Approvals).
-    // Telecel and AT: only verify now; the pop-up comes after this screen closes.
-    const r = await requestMoolrePrompt({
-      channel: String(pending.channel),
-      payer: String(pending.payer),
-      amount: amount.toFixed(2),
-      externalref: orderNumber,
-      otpcode: input,
-      sessionid: sessionId,
-      stopAfterVerify: !isMtn,
-    });
-    if (r.kind === "verified") {
-      await setOtpPending(admin, orderNumber, false);
-      schedulePrompt(admin, {
-        orderNumber,
-        amount,
-        payer: String(pending.payer),
-        channel: String(pending.channel),
-        sessionId,
-        otpcode: input,
-      });
-      return done(codeAcceptedText());
-    }
-    if (r.kind === "sent") {
-      await setOtpPending(admin, orderNumber, false);
-      return done(isMtn ? mtnApproveText(orderNumber, amount) : promptSentText(orderNumber, amount));
-    }
-    if (r.kind === "otp") return invalid("Wrong or expired code. Try again.");
-    if (r.kind === "uncertain") {
-      await setOtpPending(admin, orderNumber, false);
-      return done(isMtn ? mtnApproveText(orderNumber, amount) : UNCERTAIN_TEXT);
-    }
-    console.error("USSD OTP step refused:", r.message);
-    await cancelPending(admin, orderNumber);
-    await setOtpPending(admin, orderNumber, false);
-    return done("Could not send the payment request. Please try again later.");
-  }
-
-  // Unknown state: start again
-  return { message: CODE_TEXT, end: false, state: "code", data: { last: CODE_TEXT } };
+// Sends through the SMS providers (Moolre first, MaynData as backup,
+// in the order the admin chose on the SMS provider page)
+export async function sendSms(
+  phone: string,
+  message: string,
+  ref: string
+): Promise<boolean> {
+  if (!phone) return false;
+  return await sendSmsViaProviders(phone, message, ref);
 }
 
 // END OF FILE
