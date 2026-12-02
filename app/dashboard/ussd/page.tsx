@@ -42,6 +42,7 @@ export default function MyUssdPage() {
   const [usage, setUsage] = useState({ today: 0, month: 0 });
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [momoList, setMomoList] = useState<MomoBuy[]>([]);
+  const [momoPercent, setMomoPercent] = useState(0);
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -68,6 +69,13 @@ export default function MyUssdPage() {
       setBilling(s.billing_enabled === true);
       if (s.ussd_code) setCode(String(s.ussd_code));
     }
+
+    const { data: fs } = await supabase
+      .from("fee_settings")
+      .select("ussd_session_momo_percent")
+      .eq("id", 1)
+      .maybeSingle();
+    setMomoPercent(fs ? Number(fs.ussd_session_momo_percent) || 0 : 0);
 
     const { data: b } = await supabase.rpc("my_ussd_balance");
     setBalance(typeof b === "number" ? b : 0);
@@ -187,11 +195,18 @@ export default function MyUssdPage() {
     await load();
   }
 
+  function momoTotal(p: Pkg): number {
+    const fee = Math.round(((p.price * momoPercent) / 100) * 100) / 100;
+    return Math.round((p.price + fee) * 100) / 100;
+  }
+
   async function buyWithMomo(p: Pkg) {
+    const total = momoTotal(p);
     if (
       !window.confirm(
         "Pay GHS " +
-          p.price.toFixed(2) +
+          total.toFixed(2) +
+          (total > p.price ? " (GHS " + p.price.toFixed(2) + " + " + momoPercent + "% fee)" : "") +
           " with Mobile Money for " +
           p.sessions.toLocaleString() +
           " USSD sessions? You will be taken to the Moolre page to pay."
@@ -282,7 +297,8 @@ export default function MyUssdPage() {
             : "USSD sessions are free for now. You will be told before charging starts."}
         </p>
         <p className="mt-1 text-xs text-ink/50">
-          Pay from your Purchase Wallet, or pay directly with Mobile Money.
+          Pay from your Purchase Wallet, or pay directly with Mobile Money
+          {momoPercent > 0 ? " (" + momoPercent + "% fee on MoMo)" : ""}.
         </p>
         {billing && balance < 50 && (
           <div className="mt-3 rounded-xl bg-amber-100 px-4 py-3 text-sm font-semibold text-amber-900">
@@ -303,6 +319,11 @@ export default function MyUssdPage() {
                 >
                   {busy === p.id + ":momo" ? "Opening..." : "Pay with MoMo"}
                 </button>
+                {momoTotal(p) > p.price && (
+                  <p className="text-center text-[11px] text-ink/50">
+                    GHS {momoTotal(p).toFixed(2)} incl. {momoPercent}% fee
+                  </p>
+                )}
                 <button
                   onClick={() => buyWithWallet(p)}
                   disabled={busy !== "" || wallet < p.price}
