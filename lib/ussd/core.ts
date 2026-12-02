@@ -214,13 +214,22 @@ export async function renderPackages(admin: any, data: any, page: number) {
   const p = Math.min(Math.max(page, 1), pages);
   const slice = items.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
   const hasMore = p < pages;
-  // "1GB" is shown as "1", "2GB" as "2", "1.5GB" as "1.5"
-  const lines = slice.map(
-    (it, i) =>
-      i + 1 + " " + it.label.replace(/(\d+(?:\.\d+)?)\s*gb\b/gi, "$1") + " " + it.price.toFixed(2)
-  );
-  const text =
-    "Select package\n" + lines.join("\n") + "\n" + (hasMore ? "0 More" : "0 Back");
+  // Each line reads "1 GH5.00 - 1": number, price, hyphen, then the package.
+  // "1GB" is shown as "1", "2GB" as "2", "1.5GB" as "1.5".
+  const build = (maxLabel: number) => {
+    const lines = slice.map(
+      (it, i) =>
+        String(i + 1) +
+        " GH" +
+        it.price.toFixed(2) +
+        " - " +
+        it.label.replace(/(\d+(?:\.\d+)?)\s*gb\b/gi, "$1").slice(0, maxLabel).trim()
+    );
+    return "Select package\n" + lines.join("\n") + "\n" + (hasMore ? "0 More" : "0 Back");
+  };
+  // Long names are shortened only if the screen would pass the 182-character limit
+  let text = build(22);
+  for (let max = 20; text.length > 182 && max >= 8; max -= 2) text = build(max);
   return { text, pageItems: slice, page: p, hasMore };
 }
 
@@ -258,7 +267,7 @@ export async function orderStatusText(
     const o = byNumber[n];
     if (!o) continue;
     lines.push(
-      n.slice(-6) + " " + Number(o.unit_price).toFixed(2) + " " + statusLabel(String(o.status))
+      n.slice(-6) + " GH" + Number(o.unit_price).toFixed(2) + " " + statusLabel(String(o.status))
     );
   }
   return lines.length > 0 ? "Your recent orders\n" + lines.join("\n") : none;
