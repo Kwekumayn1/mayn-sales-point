@@ -1,84 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-
-type Entry = {
-  id: string;
-  title: string;
-  body: string;
-  video_url: string | null;
-  audio_url: string | null;
-  sort_order: number;
-  published: boolean;
-};
-
-const BUCKET = "manual";
-const MAX_MB = 50;
-const MAX_RECORD_SECONDS = 600;
-
-const card = "rounded-2xl border border-line bg-white p-5";
-const input = "w-full rounded-xl border border-line bg-white px-3 py-3 text-sm";
-const button =
-  "rounded-xl bg-indigo px-4 py-3 text-sm font-semibold text-white disabled:opacity-50";
-const lightButton =
-  "rounded-xl border border-line px-4 py-3 text-sm font-semibold text-ink disabled:opacity-50";
-const dangerButton =
-  "rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-700 disabled:opacity-50";
-const tinyButton =
-  "rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-40";
-
-function youTubeId(url: string): string {
-  const m =
-    url.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/) ||
-    url.match(/[?&]v=([A-Za-z0-9_-]{6,})/) ||
-    url.match(/youtube\.com\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/);
-  return m ? m[1] : "";
-}
-
-// File ending from the file name, or from its type
-function extFor(blob: Blob, name: string): string {
-  const fromName = name.includes(".") ? name.split(".").pop() || "" : "";
-  if (/^[a-z0-9]{2,5}$/i.test(fromName)) return fromName.toLowerCase();
-  const t = (blob.type || "").split(";")[0];
-  const map: Record<string, string> = {
-    "audio/mp4": "m4a",
-    "audio/x-m4a": "m4a",
-    "audio/aac": "aac",
-    "audio/mpeg": "mp3",
-    "audio/webm": "webm",
-    "audio/ogg": "ogg",
-    "audio/wav": "wav",
-    "video/mp4": "mp4",
-    "video/quicktime": "mov",
-    "video/webm": "webm",
-  };
-  return map[t] || "bin";
-}
-
-// The storage path of a file we uploaded (empty for outside links)
-function storedPath(url: string | null): string {
-  if (!url) return "";
-  const marker = "/storage/v1/object/public/" + BUCKET + "/";
-  const i = url.indexOf(marker);
-  return i >= 0 ? decodeURIComponent(url.slice(i + marker.length).split("?")[0]) : "";
-}
-
-function pickRecordingType(): string {
-  const MR: any = typeof window !== "undefined" ? (window as any).MediaRecorder : null;
-  if (!MR || typeof MR.isTypeSupported !== "function") return "";
-  const options = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"];
-  for (const t of options) {
-    if (MR.isTypeSupported(t)) return t;
-  }
-  return "";
-}
-
-function clock(s: number): string {
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return m + ":" + (r < 10 ? "0" : "") + r;
-}
+import type { Entry } from "./media";
+import {
+  MAX_MB,
+  MAX_RECORD_SECONDS,
+  card,
+  input,
+  button,
+  lightButton,
+  dangerButton,
+  tinyButton,
+  youTubeId,
+  storedPath,
+  clock,
+  uploadFile,
+  removeStored,
+} from "./media";
+import { useRecorder } from "./use-recorder";
+import SectionList from "./section-list";
 
 export default function AdminManualPage() {
   const supabase: any = useMemo(() => createClient(), []);
@@ -100,13 +41,14 @@ export default function AdminManualPage() {
   const [audioPreview, setAudioPreview] = useState("");
 
   // Recording
-  const [recording, setRecording] = useState(false);
-  const [seconds, setSeconds] = useState(0);
-  const recorderRef = useRef<any>(null);
-  const streamRef = useRef<any>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<any>(null);
-  const secondsRef = useRef(0);
+  const rec = useRecorder(MAX_RECORD_SECONDS, (blob: Blob, label: string) => {
+    setAudioBlob(blob);
+    setAudioName(label);
+    setAudioUrl("");
+    setAudioPreview(URL.createObjectURL(blob));
+  });
+  const recording = rec.recording;
+  const seconds = rec.seconds;
 
   const load = useCallback(async () => {
     const { data } = await supabase
@@ -147,28 +89,15 @@ export default function AdminManualPage() {
     })();
   }, [supabase, load]);
 
-  function stopTracks() {
-    try {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t: any) => t.stop());
-      }
-    } catch {
-      // nothing to stop
-    }
-    streamRef.current = null;
+  async function startRecording() {
+    setNotice(null);
+    const problem = await rec.start();
+    if (problem) setNotice({ ok: false, text: problem });
   }
 
-  function clearTimer() {
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = null;
+  function stopRecording() {
+    rec.stop();
   }
-
-  useEffect(() => {
-    return () => {
-      clearTimer();
-      stopTracks();
-    };
-  }, []);
 
   function resetForm() {
     if (recording) stopRecording();
@@ -231,58 +160,6 @@ export default function AdminManualPage() {
     setAudioPreview(URL.createObjectURL(f));
   }
 
-  async function startRecording() {
-    setNotice(null);
-    const MR: any = (window as any).MediaRecorder;
-    if (!MR || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setNotice({ ok: false, text: "This browser cannot record. Record on your phone's voice app and upload the file instead." });
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const type = pickRecordingType();
-      const rec = type ? new MR(stream, { mimeType: type }) : new MR(stream);
-      chunksRef.current = [];
-      rec.ondataavailable = (e: any) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-      };
-      rec.onstop = () => {
-        const finalType = (rec.mimeType || type || "audio/webm").split(";")[0];
-        const blob = new Blob(chunksRef.current, { type: finalType });
-        setAudioBlob(blob);
-        setAudioName("Recording (" + clock(Math.max(1, secondsRef.current)) + ")");
-        setAudioUrl("");
-        setAudioPreview(URL.createObjectURL(blob));
-        stopTracks();
-      };
-      recorderRef.current = rec;
-      rec.start(1000);
-      secondsRef.current = 0;
-      setSeconds(0);
-      setRecording(true);
-      clearTimer();
-      timerRef.current = setInterval(() => {
-        secondsRef.current += 1;
-        setSeconds(secondsRef.current);
-        if (secondsRef.current >= MAX_RECORD_SECONDS) stopRecording();
-      }, 1000);
-    } catch {
-      stopTracks();
-      setNotice({ ok: false, text: "Microphone not allowed. Allow microphone access for this site and try again." });
-    }
-  }
-
-  function stopRecording() {
-    clearTimer();
-    setRecording(false);
-    try {
-      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
-    } catch {
-      stopTracks();
-    }
-  }
-
   function removeVideo() {
     setVideoFile(null);
     setVideoPreview("");
@@ -294,26 +171,6 @@ export default function AdminManualPage() {
     setAudioName("");
     setAudioPreview("");
     setAudioUrl("");
-  }
-
-  async function uploadFile(blob: Blob, name: string, folder: string): Promise<string> {
-    const ext = extFor(blob, name);
-    const path = folder + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
-    const contentType = (blob.type || "").split(";")[0] || undefined;
-    const up = await supabase.storage.from(BUCKET).upload(path, blob, { contentType, upsert: false });
-    if (up.error) throw new Error(up.error.message || "Upload failed.");
-    const pub = supabase.storage.from(BUCKET).getPublicUrl(path);
-    return String(pub.data.publicUrl);
-  }
-
-  async function removeStored(urls: (string | null)[]) {
-    const paths = urls.map(storedPath).filter((p) => p !== "");
-    if (paths.length === 0) return;
-    try {
-      await supabase.storage.from(BUCKET).remove(paths);
-    } catch {
-      // the file just stays in storage
-    }
   }
 
   async function save() {
@@ -337,12 +194,12 @@ export default function AdminManualPage() {
       let video: string | null = link || null;
       if (videoFile) {
         setNotice({ ok: true, text: "Uploading video... keep this page open." });
-        video = await uploadFile(videoFile, videoFile.name, "video");
+        video = await uploadFile(supabase, videoFile, videoFile.name, "video");
       }
       let audio: string | null = audioUrl || null;
       if (audioBlob) {
         setNotice({ ok: true, text: "Uploading audio..." });
-        audio = await uploadFile(audioBlob, audioName, "audio");
+        audio = await uploadFile(supabase, audioBlob, audioName, "audio");
       }
       const payload: any = {
         title: t,
@@ -363,7 +220,7 @@ export default function AdminManualPage() {
           const gone: (string | null)[] = [];
           if (old.video_url && old.video_url !== video) gone.push(old.video_url);
           if (old.audio_url && old.audio_url !== audio) gone.push(old.audio_url);
-          await removeStored(gone);
+          await removeStored(supabase, gone);
         }
       }
       resetForm();
@@ -382,7 +239,7 @@ export default function AdminManualPage() {
     if (error) {
       setNotice({ ok: false, text: error.message });
     } else {
-      await removeStored([e.video_url, e.audio_url]);
+      await removeStored(supabase, [e.video_url, e.audio_url]);
       if (editingId === e.id) resetForm();
       setNotice({ ok: true, text: "Deleted." });
       await load();
@@ -567,3 +424,17 @@ export default function AdminManualPage() {
 
       <section className="mt-8 space-y-3">
         <h2 className="font-display text-lg text-indigo">Sections ({entries.length})</h2>
+        <SectionList
+          entries={entries}
+          busy={busy}
+          onEdit={startEdit}
+          onToggle={togglePublished}
+          onDelete={remove}
+          onMove={move}
+        />
+      </section>
+    </main>
+  );
+}
+
+// END OF FILE
