@@ -30,6 +30,14 @@ export function channelForNumber(local: string): string | null {
   return null;
 }
 
+// Moolre now wants the network as a name; the old numbers are deprecated
+function channelName(code: string): string {
+  if (code === "13") return "MTN";
+  if (code === "6") return "TELECEL";
+  if (code === "7") return "AT";
+  return code;
+}
+
 async function callMoolre(body: Record<string, any>): Promise<Reply> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (process.env.MOOLRE_API_USER) headers["X-API-USER"] = process.env.MOOLRE_API_USER;
@@ -115,7 +123,7 @@ export async function requestMoolrePrompt(params: {
 }): Promise<PromptResult> {
   const body: Record<string, any> = {
     type: 1,
-    channel: params.channel,
+    channel: channelName(String(params.channel)),
     currency: "GHS",
     payer: params.payer,
     amount: params.amount,
@@ -134,7 +142,10 @@ export async function requestMoolrePrompt(params: {
   console.log("Moolre prompt reply", {
     code: first.kind === "reply" ? first.code : first.kind,
     withCode: !!params.otpcode,
+    codeLength: params.otpcode ? String(params.otpcode).length : 0,
+    channel: body.channel,
     sessionidSent: sendSession,
+    message: first.kind === "reply" ? first.message.slice(0, 160) : "",
   });
 
   if (result.kind === "verified") {
@@ -144,6 +155,7 @@ export async function requestMoolrePrompt(params: {
     result = meaning(second);
     console.log("Moolre prompt reply after verification", {
       code: second.kind === "reply" ? second.code : second.kind,
+      message: second.kind === "reply" ? second.message.slice(0, 160) : "",
     });
     if (result.kind === "verified") result = { kind: "uncertain" };
   }
