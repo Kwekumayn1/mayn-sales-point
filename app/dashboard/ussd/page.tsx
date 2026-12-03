@@ -250,6 +250,18 @@ export default function MyUssdPage() {
       <p className="text-xs uppercase tracking-wide text-ink/50">Mayn Sales Point</p>
       <h1 className="mt-1 font-display text-2xl text-indigo">My USSD</h1>
 
+      {!billing && (
+        <div className="mt-6 flex items-center gap-3 rounded-2xl border border-green-300 bg-green-50 px-4 py-4">
+          <span className="relative flex h-3 w-3 shrink-0">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-60" />
+            <span className="relative inline-flex h-3 w-3 rounded-full bg-green-600" />
+          </span>
+          <p className="text-sm font-semibold text-green-900">
+            Your USSD is active and live now with free sessions.
+          </p>
+        </div>
+      )}
+
       <section className={card + " mt-6"}>
         <p className="text-xs text-ink/50">Your customers dial</p>
         <p className="mt-1 font-display text-3xl text-indigo">{code}</p>
@@ -267,7 +279,16 @@ export default function MyUssdPage() {
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div className={card}>
           <p className="text-xs text-ink/50">USSD sessions left</p>
-          <p className="mt-1 font-display text-2xl">{balance.toLocaleString()}</p>
+          {billing ? (
+            <p className="mt-1 font-display text-2xl">{balance.toLocaleString()}</p>
+          ) : (
+            <>
+              <p className="mt-1 font-display text-2xl text-green-700">Free</p>
+              <p className="text-xs text-ink/50">
+                Your saved sessions ({balance.toLocaleString()}) are kept for later.
+              </p>
+            </>
+          )}
           <p className="mt-2 text-xs text-ink/50">
             Used today: {usage.today.toLocaleString()} &middot; This month: {usage.month.toLocaleString()}
           </p>
