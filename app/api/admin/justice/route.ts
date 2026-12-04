@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { justiceBalance } from "@/lib/suppliers/justice";
-import { dispatchOrder, sweepPaid, syncOne } from "@/lib/suppliers/dispatch";
+import { xpresBalance } from "@/lib/suppliers/xpres";
+import { dispatchOrder, sweepPaid, syncOne, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
 
 export const maxDuration = 60;
 
 const FIELDS =
-  "id, order_number, status, product_name, variant_name, customer_name, custom_field_values, supplier_status, supplier_order_id, supplier_message, supplier_sent_at, created_at";
+  "id, order_number, status, product_name, variant_name, customer_name, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, supplier_sent_at, created_at";
 
 async function isAdmin() {
   const supabase = createClient();
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
       .select(FIELDS)
       .eq("status", "paid")
       .is("supplier_status", null)
-      .ilike("product_name", "%mtn%")
+      .or(SUPPLIER_PRODUCTS)
       .order("created_at", { ascending: false })
       .limit(100);
     const rows = [...(b.data || []), ...(a.data || [])];
@@ -54,6 +55,11 @@ export async function POST(request: Request) {
 
   if (action === "balance") {
     const r: any = await justiceBalance();
+    return NextResponse.json(r);
+  }
+
+  if (action === "balance_xpres") {
+    const r: any = await xpresBalance();
     return NextResponse.json(r);
   }
 
@@ -94,7 +100,7 @@ export async function POST(request: Request) {
     if (!upd || upd.length === 0) {
       return NextResponse.json({ error: "Only failed orders can be retried." }, { status: 400 });
     }
-    const r: any = await dispatchOrder(id, { force: true });
+    const r: any = await dispatchOrder(id, { force: true, retry: true });
     return NextResponse.json(r);
   }
 
