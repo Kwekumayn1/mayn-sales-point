@@ -23,6 +23,7 @@ const VENDOR_ITEMS: Item[] = [
   { href: "/dashboard/wallet-order", label: "Buy for Customer" },
   { href: "/dashboard/sms", label: "SMS Marketing" },
   { href: "/dashboard/ussd", label: "My USSD" },
+  { href: "/dashboard/ads", label: "Ad Maker" },
   { href: "/dashboard/affiliates", label: "My Affiliates" },
   { href: "/dashboard/sub-vendors", label: "My Sub-vendors" },
 ];
