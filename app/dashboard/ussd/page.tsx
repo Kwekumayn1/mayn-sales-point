@@ -310,6 +310,8 @@ export default function MyUssdPage() {
         </div>
       )}
 
+      {/* Session prices only appear while charging is ON */}
+      {billing && (
       <section className={card + " mt-6"}>
         <h2 className="font-display text-lg text-indigo">Buy USSD sessions</h2>
         <p className="mt-1 text-xs text-ink/50">
@@ -362,6 +364,7 @@ export default function MyUssdPage() {
           </p>
         )}
       </section>
+      )}
 
       {momoList.length > 0 && (
         <section className={card + " mt-6"}>
