@@ -8,28 +8,55 @@ import {
   networkOf,
   beneficiaryOf,
 } from "@/lib/suppliers/justice";
+import { xpresPlaceOrder, xpresGetOrder, mapXpresStatus } from "@/lib/suppliers/xpres";
 
+// Which supplier handles an order:
+//   MTN data       -> Justice Data Shop ("justice")
+//   ATishare data  -> XpresPortal ("xpres")
 const ORDER_FIELDS =
   "id, order_number, status, product_name, variant_name, custom_field_values, supplier_status, supplier_order_id";
 
+// Paid orders a supplier can take (used to find orders waiting to be sent)
+export const SUPPLIER_PRODUCTS =
+  "product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%";
+
+export function isAtIshare(productName: any): boolean {
+  const p = String(productName || "");
+  if (/big\s*time/i.test(p)) return false;
+  return /ishare|airtel/i.test(p) || /^\s*at\b/i.test(p);
+}
+
+export function supplierFor(productName: any): "justice" | "xpres" | "" {
+  if (networkOf(productName) === "MTN") return "justice";
+  if (isAtIshare(productName)) return "xpres";
+  return "";
+}
+
+export function supplierLabel(s: any): string {
+  return s === "xpres" ? "XpresPortal" : "Justice";
+}
+
+// One switch (on the admin Supplier orders page) controls auto-send for both suppliers
 export async function autoSendOn(admin: any): Promise<boolean> {
   const { data } = await admin.from("msp_settings").select("value").eq("key", "justice_auto_send").maybeSingle();
   return !!data && data.value === "on";
 }
 
 export function planFor(order: any) {
-  const network = networkOf(order.product_name);
+  const supplier = supplierFor(order.product_name);
   const size = parseSizeGb(order.variant_name);
   const phone = normalizePhone(beneficiaryOf(order.custom_field_values));
-  if (!network) return { ok: false, note: "Not an MTN data order." };
+  if (!supplier) return { ok: false, note: "Not an MTN or ATishare data order." };
   if (!size) return { ok: false, note: "No GB size found in the option name." };
   if (!phone) return { ok: false, note: "Beneficiary number is missing or not a valid 10-digit number." };
-  return { ok: true, network: network, size: size, phone: phone };
+  return { ok: true, supplier, network: supplier === "justice" ? "MTN" : "AT", size, phone };
 }
 
-// Sends ONE paid order to Justice. Safe to call many times: an order is
+// Sends ONE paid order to its supplier. Safe to call many times: an order is
 // claimed first, so it can never be sent twice.
-export async function dispatchOrder(orderId: string, opts?: { force?: boolean }) {
+// opts.retry: a deliberate re-send after a confirmed failure, so XpresPortal
+// gets a fresh reference (the old one would just return the failed order).
+export async function dispatchOrder(orderId: string, opts?: { force?: boolean; retry?: boolean }) {
   const admin: any = createAdminClient();
 
   const { data: order } = await admin.from("orders").select(ORDER_FIELDS).eq("id", orderId).maybeSingle();
@@ -47,21 +74,27 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean })
   // Claim the order. If someone else already did, stop.
   const { data: claimed } = await admin
     .from("orders")
-    .update({ supplier_status: "sending" })
+    .update({ supplier_status: "sending", supplier: plan.supplier })
     .eq("id", order.id)
     .is("supplier_status", null)
     .select("id");
   if (!claimed || claimed.length === 0) return { result: "skipped", note: "Already being sent." };
 
-  const site = String(process.env.SITE_URL || "").replace(/\/+$/, "");
-  const callback = site ? site + "/api/justice/webhook" : undefined;
-
-  const placed: any = await justicePlaceOrder({
-    phone: plan.phone,
-    size: plan.size,
-    network: plan.network,
-    callback: callback,
-  });
+  const name = supplierLabel(plan.supplier);
+  let placed: any;
+  if (plan.supplier === "xpres") {
+    const reference =
+      opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
+    placed = await xpresPlaceOrder({ phone: plan.phone, size: plan.size, reference });
+  } else {
+    const site = String(process.env.SITE_URL || "").replace(/\/+$/, "");
+    placed = await justicePlaceOrder({
+      phone: plan.phone,
+      size: plan.size,
+      network: plan.network,
+      callback: site ? site + "/api/justice/webhook" : undefined,
+    });
+  }
 
   if (placed.outcome === "sent") {
     await admin
@@ -74,7 +107,7 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean })
         status: "processed",
       })
       .eq("id", order.id);
-    return { result: "sent", note: placed.status };
+    return { result: "sent", note: name + ": " + placed.status };
   }
 
   if (placed.outcome === "rejected") {
@@ -82,21 +115,21 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean })
       .from("orders")
       .update({ supplier_status: "failed", supplier_message: placed.message })
       .eq("id", order.id);
-    return { result: "failed", note: placed.message };
+    return { result: "failed", note: name + ": " + placed.message };
   }
 
-  // Unknown: we cannot tell if Justice received it. Never auto-retry.
+  // Unknown: we cannot tell if the supplier received it. Never auto-retry.
   await admin
     .from("orders")
     .update({
       supplier_status: "review",
-      supplier_message: placed.message + " Check Justice before sending again.",
+      supplier_message: placed.message + " Check " + name + " before sending again.",
     })
     .eq("id", order.id);
-  return { result: "review", note: placed.message };
+  return { result: "review", note: name + ": " + placed.message };
 }
 
-// Dispatch every paid MTN order that has not been sent yet.
+// Dispatch every paid MTN / ATishare order that has not been sent yet.
 export async function sweepPaid(limit: number) {
   const admin: any = createAdminClient();
   const { data } = await admin
@@ -104,7 +137,7 @@ export async function sweepPaid(limit: number) {
     .select("id")
     .eq("status", "paid")
     .is("supplier_status", null)
-    .ilike("product_name", "%mtn%")
+    .or(SUPPLIER_PRODUCTS)
     .order("created_at", { ascending: true })
     .limit(limit);
   const out = { sent: 0, failed: 0, review: 0, skipped: 0 };
@@ -118,14 +151,29 @@ export async function sweepPaid(limit: number) {
   return out;
 }
 
-// Ask Justice for the latest status of one sent order and update ours.
+// Ask the supplier for the latest status of one sent order and update ours.
 export async function syncOne(order: any) {
   const admin: any = createAdminClient();
-  if (!order || !order.supplier_order_id) return { ok: false, note: "No Justice id." };
-  const got: any = await justiceGetOrder(order.supplier_order_id);
-  if (!got.ok) return { ok: false, note: got.message };
+  if (!order || !order.supplier_order_id) return { ok: false, note: "No supplier order id." };
 
-  const mapped = mapStatus(got.status);
+  let supplier = order.supplier;
+  if (supplier === undefined) {
+    const { data: row } = await admin.from("orders").select("supplier").eq("id", order.id).maybeSingle();
+    supplier = row ? row.supplier : null;
+  }
+
+  let got: any;
+  let mapped: "completed" | "failed" | "pending";
+  if (supplier === "xpres") {
+    got = await xpresGetOrder(order.supplier_order_id);
+    if (!got.ok) return { ok: false, note: got.message };
+    mapped = mapXpresStatus(got.status);
+  } else {
+    got = await justiceGetOrder(order.supplier_order_id);
+    if (!got.ok) return { ok: false, note: got.message };
+    mapped = mapStatus(got.status);
+  }
+
   if (mapped === "completed") {
     await admin
       .from("orders")
@@ -139,7 +187,7 @@ export async function syncOne(order: any) {
   } else {
     await admin.from("orders").update({ supplier_message: got.status }).eq("id", order.id);
   }
-  return { ok: true, note: got.status, mapped: mapped };
+  return { ok: true, note: got.status, mapped };
 }
 
 // END OF FILE
