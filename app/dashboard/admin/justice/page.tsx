@@ -26,10 +26,19 @@ function phoneOf(o: any) {
   return "";
 }
 
+// Which supplier an order goes to: ATishare -> XpresPortal, MTN -> Justice
+function supplierOf(o: any): string {
+  if (o.supplier === "xpres") return "XpresPortal";
+  if (o.supplier === "justice") return "Justice";
+  const p = String(o.product_name || "");
+  if (!/big\s*time/i.test(p) && (/ishare|airtel/i.test(p) || /^\s*at\b/i.test(p))) return "XpresPortal";
+  return "Justice";
+}
+
 function chip(o: any) {
   const s = o.supplier_status;
   if (!s) return { text: "Paid, not sent", cls: "bg-amber-100 text-amber-800" };
-  if (s === "sent") return { text: "Sent to Justice", cls: "bg-blue-100 text-blue-800" };
+  if (s === "sent") return { text: "Sent to " + supplierOf(o), cls: "bg-blue-100 text-blue-800" };
   if (s === "completed") return { text: "Delivered", cls: "bg-green-100 text-green-800" };
   if (s === "failed") return { text: "Failed", cls: "bg-red-100 text-red-800" };
   if (s === "review") return { text: "Needs your check", cls: "bg-red-100 text-red-800" };
@@ -40,6 +49,7 @@ export default function JusticePage() {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [balance, setBalance] = useState<string>("...");
+  const [xBalance, setXBalance] = useState<string>("...");
   const [autoOn, setAutoOn] = useState(false);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
@@ -54,6 +64,9 @@ export default function JusticePage() {
     setBalance("...");
     const r = await api({ action: "balance" });
     setBalance(r.ok ? money(r.cedis) : "Error: " + (r.message || r.error || "unknown"));
+    setXBalance("...");
+    const x = await api({ action: "balance_xpres" });
+    setXBalance(x.ok ? money(x.cedis) : "Error: " + (x.message || x.error || "unknown"));
   }
 
   useEffect(() => {
@@ -78,7 +91,7 @@ export default function JusticePage() {
 
   async function toggleAuto() {
     const next = !autoOn;
-    if (next && !window.confirm("Turn ON auto-send? Paid MTN orders will go to Justice automatically.")) return;
+    if (next && !window.confirm("Turn ON auto-send? Paid MTN orders will go to Justice and ATishare orders to XpresPortal automatically.")) return;
     const r = await api({ action: "setting_set", on: next });
     if (r.error) setMsg("Error: " + r.error);
     else setAutoOn(!!r.on);
@@ -89,16 +102,22 @@ export default function JusticePage() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="font-display text-2xl text-indigo">Justice orders</h1>
-      <p className="mt-1 text-sm text-ink/60">MTN data orders sent straight to Justice Data Shop.</p>
+      <h1 className="font-display text-2xl text-indigo">Supplier orders</h1>
+      <p className="mt-1 text-sm text-ink/60">
+        MTN data goes to Justice Data Shop. ATishare data goes to XpresPortal.
+      </p>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+      <div className="mt-5 grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-line bg-white p-4">
-          <p className="text-xs text-ink/50">Justice balance</p>
+          <p className="text-xs text-ink/50">Justice balance (MTN)</p>
           <p className="mt-1 text-xl font-semibold text-ink">{balance}</p>
           <button className={btn + " mt-2"} onClick={loadBalance}>
-            Refresh balance
+            Refresh balances
           </button>
+        </div>
+        <div className="rounded-2xl border border-line bg-white p-4">
+          <p className="text-xs text-ink/50">XpresPortal balance (ATishare)</p>
+          <p className="mt-1 text-xl font-semibold text-ink">{xBalance}</p>
         </div>
         <div className="rounded-2xl border border-line bg-white p-4">
           <p className="text-xs text-ink/50">Auto-send after payment</p>
@@ -127,7 +146,7 @@ export default function JusticePage() {
       {msg && <p className="mt-3 break-words rounded-xl bg-paper p-3 text-sm text-ink">{msg}</p>}
 
       {loading && <p className="mt-6 text-sm text-ink/60">Loading...</p>}
-      {!loading && rows.length === 0 && <p className="mt-6 text-sm text-ink/60">No Justice orders yet.</p>}
+      {!loading && rows.length === 0 && <p className="mt-6 text-sm text-ink/60">No supplier orders yet.</p>}
 
       <div className="mt-5 divide-y divide-line border-t border-line">
         {rows.map((o) => {
@@ -145,7 +164,11 @@ export default function JusticePage() {
                 </div>
                 <span className={"rounded-full px-3 py-1 text-xs font-semibold " + c.cls}>{c.text}</span>
               </div>
-              {o.supplier_message && <p className="mt-1 text-xs text-ink/60">Justice: {o.supplier_message}</p>}
+              {o.supplier_message && (
+                <p className="mt-1 text-xs text-ink/60">
+                  {supplierOf(o)}: {o.supplier_message}
+                </p>
+              )}
               <div className="mt-2 flex flex-wrap gap-2">
                 {!o.supplier_status && (
                   <button className={btn} disabled={!!busy} onClick={() => run("Send now", { action: "send_one", id: o.id })}>
@@ -167,7 +190,7 @@ export default function JusticePage() {
                     className={btn}
                     disabled={!!busy}
                     onClick={() => {
-                      if (window.confirm("Only tap this if Justice shows this order as delivered. Continue?"))
+                      if (window.confirm("Only tap this if " + supplierOf(o) + " shows this order as delivered. Continue?"))
                         void run("Mark delivered", { action: "mark_delivered", id: o.id });
                     }}
                   >
@@ -179,7 +202,7 @@ export default function JusticePage() {
                     className={btn}
                     disabled={!!busy}
                     onClick={() => {
-                      if (window.confirm("Only tap this if Justice has NO record of this order. Continue?"))
+                      if (window.confirm("Only tap this if " + supplierOf(o) + " has NO record of this order. Continue?"))
                         void run("Mark not sent", { action: "mark_not_sent", id: o.id });
                     }}
                   >
