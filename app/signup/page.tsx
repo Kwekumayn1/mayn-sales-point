@@ -75,13 +75,15 @@ export default function SignupPage() {
   if (done) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-        <h1 className="font-display text-2xl text-indigo">Check your email</h1>
+        <h1 className="font-display text-2xl text-indigo">Account created</h1>
         <p className="mt-3 text-sm text-ink/70">
-          We sent a confirmation link to {email}. Confirm your address, then
-          log in to reach your dashboard.
+          Your account is ready. Log in with your email and password to enter your account.
         </p>
-        <Link href="/login" className="mt-6 text-sm font-medium text-indigo underline">
-          Go to login
+        <Link
+          href="/login"
+          className="mt-6 block w-full rounded-pill bg-indigo py-3 text-center text-sm font-medium text-white hover:bg-indigo-light"
+        >
+          Log in now
         </Link>
       </main>
     );
@@ -155,4 +157,6 @@ export default function SignupPage() {
       </p>
     </main>
   );
-      }
+}
+
+// END OF FILE
