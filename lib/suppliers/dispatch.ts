@@ -11,14 +11,19 @@ import {
 import { xpresPlaceOrder, xpresGetOrder, mapXpresStatus } from "@/lib/suppliers/xpres";
 
 // Which supplier handles an order:
-//   MTN data       -> Justice Data Shop ("justice")
-//   ATishare data  -> XpresPortal ("xpres")
+//   MTN data        -> Justice Data Shop ("justice"), network MTN
+//   AT BigTime data -> Justice Data Shop ("justice"), network AIRTELTIGO_BIGTIME
+//   ATishare data   -> XpresPortal ("xpres")
 const ORDER_FIELDS =
   "id, order_number, status, product_name, variant_name, custom_field_values, supplier_status, supplier_order_id";
 
 // Paid orders a supplier can take (used to find orders waiting to be sent)
 export const SUPPLIER_PRODUCTS =
-  "product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%";
+  "product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%,product_name.ilike.%bigtime%,product_name.ilike.%big time%";
+
+export function isBigTime(productName: any): boolean {
+  return /big\s*time/i.test(String(productName || ""));
+}
 
 export function isAtIshare(productName: any): boolean {
   const p = String(productName || "");
@@ -28,6 +33,7 @@ export function isAtIshare(productName: any): boolean {
 
 export function supplierFor(productName: any): "justice" | "xpres" | "" {
   if (networkOf(productName) === "MTN") return "justice";
+  if (isBigTime(productName)) return "justice";
   if (isAtIshare(productName)) return "xpres";
   return "";
 }
@@ -46,10 +52,12 @@ export function planFor(order: any) {
   const supplier = supplierFor(order.product_name);
   const size = parseSizeGb(order.variant_name);
   const phone = normalizePhone(beneficiaryOf(order.custom_field_values));
-  if (!supplier) return { ok: false, note: "Not an MTN or ATishare data order." };
+  if (!supplier) return { ok: false, note: "Not an MTN, AT BigTime or ATishare data order." };
   if (!size) return { ok: false, note: "No GB size found in the option name." };
   if (!phone) return { ok: false, note: "Beneficiary number is missing or not a valid 10-digit number." };
-  return { ok: true, supplier, network: supplier === "justice" ? "MTN" : "AT", size, phone };
+  const network =
+    supplier === "xpres" ? "AT" : networkOf(order.product_name) === "MTN" ? "MTN" : "AIRTELTIGO_BIGTIME";
+  return { ok: true, supplier, network, size, phone };
 }
 
 // Sends ONE paid order to its supplier. Safe to call many times: an order is
@@ -129,7 +137,7 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   return { result: "review", note: name + ": " + placed.message };
 }
 
-// Dispatch every paid MTN / ATishare order that has not been sent yet.
+// Dispatch every paid MTN / AT BigTime / ATishare order that has not been sent yet.
 export async function sweepPaid(limit: number) {
   const admin: any = createAdminClient();
   const { data } = await admin
