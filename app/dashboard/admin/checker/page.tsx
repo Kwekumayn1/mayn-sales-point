@@ -36,6 +36,7 @@ export default function AdminCheckerPage() {
   const [ready, setReady] = useState(true);
   const [services, setServices] = useState<Svc[]>([]);
   const [costs, setCosts] = useState<Record<string, number | null>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [sms, setSms] = useState(false);
   const [ussd, setUssd] = useState(true);
   const [orders, setOrders] = useState<any[]>([]);
@@ -59,6 +60,7 @@ export default function AdminCheckerPage() {
         }))
       );
       setCosts(j.costs || {});
+      setNotes(j.notes || {});
       setSms(!!(j.settings && j.settings.sms));
       setUssd(!j.settings || j.settings.ussd !== false);
       setOrders(j.orders || []);
@@ -172,6 +174,9 @@ export default function AdminCheckerPage() {
                     </div>
                   </div>
                 </div>
+                {notes[s.key] && (
+                  <p className="break-words text-xs text-amber-700">CheckerPort replied: {notes[s.key]}</p>
+                )}
                 {left !== null && left < 0 && s.active && (
                   <p className="text-xs text-red-600">Price is below cost + vendor profit. You would lose money.</p>
                 )}
