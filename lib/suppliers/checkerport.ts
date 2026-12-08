@@ -102,13 +102,30 @@ async function call(method: "GET" | "POST", path: string, body?: any): Promise<C
     if (!json) {
       return { ok: false, status: "FAILED", message: htmlSummary(res.status, text), errorCode: "", data: null };
     }
-    const status = String(json.status || "").toUpperCase();
+    // The proxy's reply may not carry status "SUCCESS" exactly, so a 2xx
+    // reply counts as success unless it clearly says it failed.
+    const raw = String(json.status ?? "").toUpperCase();
+    const code = String(json.errorCode || json.error_code || "");
+    const failed =
+      !res.ok ||
+      raw === "FAILED" ||
+      raw === "FAIL" ||
+      raw === "ERROR" ||
+      json.success === false ||
+      (!!code && raw !== "SUCCESS" && raw !== "PENDING");
+    const status = failed ? raw || "FAILED" : raw === "PENDING" ? "PENDING" : "SUCCESS";
+    let snippet = "";
+    try {
+      snippet = JSON.stringify(json).slice(0, 200);
+    } catch {
+      snippet = "";
+    }
     return {
-      ok: status === "SUCCESS" || status === "PENDING",
-      status: status || "FAILED",
-      message: errorText(json) || "HTTP " + res.status,
-      errorCode: String(json.errorCode || ""),
-      data: json.data ?? null,
+      ok: !failed,
+      status,
+      message: errorText(json) || "HTTP " + res.status + " " + snippet,
+      errorCode: code,
+      data: json.data !== undefined && json.data !== null ? json.data : json,
     };
   } catch {
     // Timed out or dropped: we cannot know if it went through
