@@ -24,6 +24,7 @@ const VENDOR_ITEMS: Item[] = [
   { href: "/dashboard/sms", label: "SMS Marketing" },
   { href: "/dashboard/ussd", label: "My USSD" },
   { href: "/dashboard/ads", label: "Ad Maker" },
+  { href: "/dashboard/checker", label: "Results Checker" },
   { href: "/dashboard/affiliates", label: "My Affiliates" },
   { href: "/dashboard/sub-vendors", label: "My Sub-vendors" },
 ];
@@ -48,6 +49,7 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/ussd-prices", label: "USSD prices" },
   { href: "/dashboard/admin/ussd-usage", label: "USSD usage" },
   { href: "/dashboard/admin/manual", label: "Manual editor" },
+  { href: "/dashboard/admin/checker", label: "Results Checker" },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
