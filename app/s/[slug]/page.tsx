@@ -36,6 +36,15 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [variantId, setVariantId] = useState<Record<string, string>>({});
   const [paidOrder, setPaidOrder] = useState("");
+  const [hasChecker, setHasChecker] = useState(false);
+
+  // Results Checker button shows only when the admin has services switched on
+  useEffect(() => {
+    fetch("/api/checker?s=" + encodeURIComponent(decodeURIComponent(params.slug).trim().toLowerCase()))
+      .then((r) => r.json())
+      .then((j) => setHasChecker(!!(j && j.services && j.services.length > 0)))
+      .catch(() => setHasChecker(false));
+  }, [params.slug]);
 
   useEffect(() => {
     try {
@@ -177,6 +186,19 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
         <h1 className="text-2xl">{storeName}</h1>
         <p className="mt-1 text-sm text-white/80">Tap a product to choose and buy</p>
       </header>
+
+      {hasChecker && (
+        <a
+          href={"/checker?s=" + encodeURIComponent(decodeURIComponent(params.slug).trim().toLowerCase())}
+          className="mb-4 flex items-center justify-between rounded-2xl border-2 border-gold bg-white p-4 shadow-sm"
+        >
+          <span>
+            <span className="block font-bold text-indigo">Results Checker</span>
+            <span className="block text-xs text-ink/60">BECE and WASSCE vouchers, instant results, SHS placement</span>
+          </span>
+          <span className="rounded-pill bg-gold px-4 py-2 text-sm font-bold text-white">Open</span>
+        </a>
+      )}
 
       {paidOrder && (
         <div className="mb-4 rounded-2xl border border-line bg-white p-4 text-sm">
