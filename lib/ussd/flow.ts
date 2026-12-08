@@ -25,6 +25,7 @@ import {
   mtnPromptNow,
 } from "@/lib/ussd/pay";
 import type { PendingPay } from "@/lib/ussd/pay";
+import { checkerStart, checkerStep } from "@/lib/ussd/checker";
 
 // The route reads these from here
 export { findPendingOtp, resumeText } from "@/lib/ussd/pay";
@@ -38,7 +39,7 @@ export type { PendingPay } from "@/lib/ussd/pay";
 // Screens
 // ---------------------------------------------------------------
 export function menuText(name: string): string {
-  return name + "\n1 Buy dataa\n2 Order Status\n3 Help";
+  return name + "\n1 Buy dataa\n2 Order Status\n3 Help\n4 Results Checker";
 }
 function servicesText(cats: { label: string }[]): string {
   return (
@@ -199,6 +200,12 @@ export async function advance(
   });
   const n = /^[0-9]{1,2}$/.test(input) ? parseInt(input, 10) : -1;
 
+  // Results Checker screens (lib/ussd/checker.ts)
+  const ck = await checkerStep(admin, state, data, input, msisdn, () =>
+    show("menu", menuText(data.vendorName), data)
+  );
+  if (ck) return ck;
+
   // Dialled back with a payment waiting for its SMS code
   if (state === "resume") {
     const pending = data.pending;
@@ -246,6 +253,7 @@ export async function advance(
     if (n === 3) {
       return done("For help, contact your vendor or visit " + siteShort() + ".");
     }
+    if (n === 4) return await checkerStart(admin, data);
     return invalid();
   }
 
