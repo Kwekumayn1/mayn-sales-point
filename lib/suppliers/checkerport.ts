@@ -3,7 +3,52 @@
 // CheckerPort sends the MoMo prompt to the customer itself and settles
 // the money (minus its cost) to the CheckerPort account.
 
-const BASE = "https://api.checkerport.com";
+// CheckerPort only accepts whitelisted IPs on api.checkerport.com, and
+// Vercel has no fixed IP. So, as CheckerPort advised, calls go through
+// their proxy when CHECKERPORT_PROXY_KEY is set in Vercel:
+//   base https://proxy.checkerport.com, headers agent-url + proxy-key.
+const DIRECT = "https://api.checkerport.com";
+const PROXY = "https://proxy.checkerport.com";
+
+function viaProxy(): boolean {
+  return !!process.env.CHECKERPORT_PROXY_KEY;
+}
+
+function baseUrl(): string {
+  return (process.env.CHECKERPORT_BASE_URL || (viaProxy() ? PROXY : DIRECT)).replace(/\/+$/, "");
+}
+
+function headers(key: string): Record<string, string> {
+  const h: Record<string, string> = {
+    "x-api-key": key,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (viaProxy()) {
+    h["agent-url"] = process.env.CHECKERPORT_AGENT_URL || "mayn.checkerport.com";
+    h["proxy-key"] = process.env.CHECKERPORT_PROXY_KEY as string;
+  }
+  return h;
+}
+
+export function checkerportRoute(): string {
+  return viaProxy() ? "proxy" : "direct";
+}
+
+// A refused request gets an HTML page back (e.g. Cloudflare). This pulls
+// out the page title, the error number and the Ray ID for CheckerPort support.
+function htmlSummary(status: number, text: string): string {
+  const title = (text.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || "";
+  const code = (text.match(/Error code:?\s*(\d{3,4})/i) || text.match(/error-code[^>]*>\s*(\d{3,4})/i) || text.match(/Error\s*(\d{4})/i) || [])[1] || "";
+  const ray = (text.match(/Ray ID:?\s*(?:<[^>]+>\s*)*([0-9a-f]{12,20})/i) || [])[1] || "";
+  const parts = ["HTTP " + status + " (" + checkerportRoute() + ")"];
+  if (/cloudflare/i.test(text)) parts.push("refused by Cloudflare");
+  if (title) parts.push("title: " + title.replace(/\s+/g, " ").trim().slice(0, 80));
+  if (code) parts.push("error " + code);
+  if (ray) parts.push("Ray ID " + ray);
+  if (!title && !code) parts.push(text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120));
+  return parts.join(" | ");
+}
 
 export type CpReply = {
   ok: boolean; // status === "SUCCESS" or "PENDING"
@@ -40,9 +85,9 @@ async function call(method: "GET" | "POST", path: string, body?: any): Promise<C
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const res = await fetch(BASE + path, {
+    const res = await fetch(baseUrl() + path, {
       method,
-      headers: { "x-api-key": key, "Content-Type": "application/json", Accept: "application/json" },
+      headers: headers(key),
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
       cache: "no-store",
@@ -55,7 +100,7 @@ async function call(method: "GET" | "POST", path: string, body?: any): Promise<C
       json = null;
     }
     if (!json) {
-      return { ok: false, status: "FAILED", message: "HTTP " + res.status + " " + text.slice(0, 120), errorCode: "", data: null };
+      return { ok: false, status: "FAILED", message: htmlSummary(res.status, text), errorCode: "", data: null };
     }
     const status = String(json.status || "").toUpperCase();
     return {
