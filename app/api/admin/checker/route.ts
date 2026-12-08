@@ -35,9 +35,14 @@ export async function POST(request: Request) {
     const services = await loadServices(admin, false);
     const settings = await getCheckerSettings(admin);
     const costs: Record<string, number | null> = {};
+    const notes: Record<string, string> = {};
     if (checkerportReady()) {
       const vals = await Promise.all(services.map((s) => cpServicePrice(s.price_name)));
-      services.forEach((s, i) => (costs[s.key] = vals[i]));
+      services.forEach((s, i) => {
+        costs[s.key] = vals[i].price;
+        notes[s.key] = vals[i].note;
+        if (vals[i].note) console.error("CheckerPort price " + s.price_name + ":", vals[i].note);
+      });
     }
     const { data: orders } = await admin
       .from("checker_orders")
@@ -55,6 +60,7 @@ export async function POST(request: Request) {
       services,
       settings,
       costs,
+      notes,
       orders: (orders || []).map((o: any) => ({
         ...o,
         vendor_name: names[o.vendor_id] || "",
