@@ -50,7 +50,18 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/ussd-usage", label: "USSD usage" },
   { href: "/dashboard/admin/manual", label: "Manual editor" },
   { href: "/dashboard/admin/checker", label: "Results Checker" },
+  { href: "/dashboard/admin/team", label: "Team prices" },
 ];
+
+// Team managers have no store: only these pages
+const MANAGER_ITEMS: Item[] = [
+  { href: "/dashboard/team", label: "My Team" },
+  { href: "/dashboard/team-prices", label: "Team prices" },
+  { href: "/dashboard/wallet", label: "My Wallet" },
+  { href: "/dashboard/manual", label: "Manual" },
+];
+const MANAGER_OK = ["/dashboard/team", "/dashboard/team-prices", "/dashboard/wallet", "/dashboard/manual"];
+const TEAM_ITEM: Item = { href: "/dashboard/team", label: "My Team" };
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "";
@@ -59,6 +70,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [role, setRole] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [level, setLevel] = useState<number | null>(null);
+  const [teamRole, setTeamRole] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [waLink, setWaLink] = useState("");
   const [pendingTopups, setPendingTopups] = useState(0);
@@ -93,6 +105,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
       const { data: lvl } = await supabase.rpc("my_vendor_level");
       setLevel(typeof lvl === "number" ? lvl : null);
+      const tr: any = await supabase.rpc("team_my_role");
+      setTeamRole(tr && typeof tr.data === "string" ? tr.data : null);
       const { data: wl } = await supabase.rpc("get_community_link");
       setWaLink(typeof wl === "string" ? wl : "");
       setReady(true);
@@ -103,6 +117,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // Affiliates are only for 1st-level vendors (and admins).
   // Hidden by default until we know the level, so 2nd-level vendors never see it.
   const hideAffiliates = !isAdmin && level !== 1;
+  const isManager = !isAdmin && teamRole === "manager";
 
   // Admin alerts: checked now, every 20 seconds, and when the tab is opened again.
   useEffect(() => {
@@ -140,6 +155,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       router.replace("/dashboard");
     }
   }, [ready, hideAffiliates, pathname, router]);
+
+  // Team managers have no store, so store pages send them to My Team
+  useEffect(() => {
+    if (!ready || !isManager) return;
+    const ok = MANAGER_OK.some((h) => pathname === h || pathname.startsWith(h + "/"));
+    if (!ok) router.replace("/dashboard/team");
+  }, [ready, isManager, pathname, router]);
 
   function isActive(href: string) {
     return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
@@ -220,17 +242,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-4">
-          {renderItems(HOME_ITEMS)}
+          {isManager ? (
+            <>
+              <div className="px-4 pb-1 pt-2 text-xs uppercase tracking-wide text-ink/50">Team manager</div>
+              {renderItems(MANAGER_ITEMS)}
+            </>
+          ) : (
+            <>
+              {renderItems(HOME_ITEMS)}
+              {teamRole && renderItems([TEAM_ITEM])}
 
-          <div className="px-4 pb-1 pt-4 text-xs uppercase tracking-wide text-ink/50">
-            Vendor tools
-          </div>
-          {renderItems(
-            hideAffiliates
-              ? VENDOR_ITEMS.filter(
-                  (it) => it.href !== "/dashboard/affiliates" && it.href !== "/dashboard/sub-vendors"
-                )
-              : VENDOR_ITEMS
+              <div className="px-4 pb-1 pt-4 text-xs uppercase tracking-wide text-ink/50">
+                Vendor tools
+              </div>
+              {renderItems(
+                hideAffiliates
+                  ? VENDOR_ITEMS.filter(
+                      (it) => it.href !== "/dashboard/affiliates" && it.href !== "/dashboard/sub-vendors"
+                    )
+                  : VENDOR_ITEMS
+              )}
+            </>
           )}
 
           {isAdmin && (
