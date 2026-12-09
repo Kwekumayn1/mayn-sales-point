@@ -10,6 +10,8 @@ export default function SignupPage() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [refCode, setRefCode] = useState<string | null>(null);
+  const [teamCode, setTeamCode] = useState<string | null>(null);
+  const [teamInfo, setTeamInfo] = useState<{ ok: boolean; joins_as?: string; inviter?: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,8 +20,21 @@ export default function SignupPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const r = params.get("ref");
+    const t = params.get("team");
+    const team = t && t.trim() !== "" ? t.trim() : null;
     setRefCode(r && r.trim() !== "" ? r.trim() : null);
-    setReady(true);
+    setTeamCode(team);
+    if (!team) {
+      setReady(true);
+      return;
+    }
+    // Team links: check who is inviting and what the new account becomes
+    (async () => {
+      const supabase: any = createClient();
+      const { data } = await supabase.rpc("team_invite_info", { p_code: team });
+      setTeamInfo(data && data.ok ? data : { ok: false });
+      setReady(true);
+    })();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -36,7 +51,8 @@ export default function SignupPage() {
         data: {
           full_name: fullName,
           phone,
-          ref: refCode,
+          ref: teamCode ? null : refCode,
+          team: teamCode,
         },
       },
     });
@@ -57,7 +73,21 @@ export default function SignupPage() {
     );
   }
 
-  if (!refCode) {
+  if (teamCode && teamInfo && !teamInfo.ok) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
+        <h1 className="font-display text-2xl text-indigo">This team link is not valid</h1>
+        <p className="mt-3 text-sm text-ink/70">
+          Ask the person who shared it for a new link. If you already have an account, please log in.
+        </p>
+        <Link href="/login" className="mt-6 text-sm font-medium text-indigo underline">
+          Go to login
+        </Link>
+      </main>
+    );
+  }
+
+  if (!refCode && !teamCode) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <h1 className="font-display text-2xl text-indigo">Registration is by invitation only</h1>
@@ -93,9 +123,16 @@ export default function SignupPage() {
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
       <Link href="/login" className="font-display text-lg text-indigo">Mayn Sales Point</Link>
       <h1 className="mt-8 font-display text-2xl text-indigo">Create your account</h1>
-      <p className="mt-2 text-xs text-leaf">
-        You're joining on the invitation of vendor {refCode}.
-      </p>
+      {teamCode && teamInfo && teamInfo.ok ? (
+        <p className="mt-2 text-xs text-leaf">
+          You&apos;re joining {teamInfo.inviter || "your leader"}&apos;s team as a{" "}
+          <b>{teamInfo.joins_as === "manager" ? "Team Manager" : "Seller"}</b>.
+        </p>
+      ) : (
+        <p className="mt-2 text-xs text-leaf">
+          You&apos;re joining on the invitation of vendor {refCode}.
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-4">
         <div>
