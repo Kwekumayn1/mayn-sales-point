@@ -49,7 +49,7 @@ export default function AdminWithdrawalsPage() {
     const { data } = await supabase
       .from("withdrawal_requests")
       .select(
-        "id, amount, momo_network, momo_number, account_name, status, created_at, profiles(full_name, vendor_id)"
+        "id, amount, momo_network, momo_number, account_name, status, created_at, wallet_type, profiles(full_name, vendor_id)"
       )
       .order("created_at", { ascending: false });
     setWithdrawals(data ?? []);
@@ -103,6 +103,11 @@ export default function AdminWithdrawalsPage() {
             <div>
               <p className="font-medium">
                 {w.profiles?.full_name} ({w.profiles?.vendor_id})
+                {w.wallet_type === "team" && (
+                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                    Team wallet
+                  </span>
+                )}
               </p>
               <p className="text-xs text-ink/50">
                 GH₵{Number(w.amount).toFixed(2)} · {w.momo_network} {w.momo_number}
