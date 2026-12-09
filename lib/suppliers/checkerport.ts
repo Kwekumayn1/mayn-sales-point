@@ -238,16 +238,16 @@ export async function cpServicePrice(serviceName: string): Promise<{ price: numb
     return { price: null, note: (r.errorCode ? r.errorCode + ": " : "") + r.message };
   }
   const n = findNumber(r.data, 0);
-  if (n === null) {
-    let raw = "";
-    try {
-      raw = JSON.stringify(r.data);
-    } catch {
-      raw = String(r.data);
-    }
-    return { price: null, note: "Could not read price from: " + String(raw).slice(0, 160) };
+  let raw = "";
+  try {
+    raw = JSON.stringify(r.data);
+  } catch {
+    raw = String(r.data);
   }
-  return { price: n, note: "" };
+  raw = String(raw).slice(0, 400);
+  if (n === null) return { price: null, note: "Could not read price from: " + raw };
+  // Shows CheckerPort's full reply until the price field is confirmed
+  return { price: n, note: "Full reply: " + raw };
 }
 
 // END OF FILE
