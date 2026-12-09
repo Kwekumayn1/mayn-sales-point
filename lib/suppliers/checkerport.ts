@@ -198,56 +198,49 @@ export function cpStatus(reference: string) {
   return call("GET", "/status-check/" + encodeURIComponent(reference));
 }
 
-// Finds the price inside whatever shape CheckerPort replies with
-function findNumber(v: any, depth: number): number | null {
-  if (v === null || v === undefined || depth > 4) return null;
-  if (typeof v === "number") return isFinite(v) ? v : null;
-  if (typeof v === "string") {
-    const t = v.replace(/[^0-9.]/g, "");
-    return t && isFinite(Number(t)) ? Number(t) : null;
-  }
-  if (Array.isArray(v)) {
-    for (const x of v) {
-      const n = findNumber(x, depth + 1);
-      if (n !== null) return n;
-    }
-    return null;
-  }
-  if (typeof v === "object") {
-    const keys = Object.keys(v);
-    const pref = keys.filter((k) => /price|amount|cost|value|charge/i.test(k) && !/name|currency|type/i.test(k));
-    for (const k of pref) {
-      const n = findNumber(v[k], depth + 1);
-      if (n !== null) return n;
-    }
-    for (const k of keys) {
-      if (typeof v[k] === "object") {
-        const n = findNumber(v[k], depth + 1);
-        if (n !== null) return n;
-      }
-    }
-  }
-  return null;
-}
-
-// CheckerPort's own cost for one unit of a service.
-// note says what CheckerPort replied when the price cannot be read.
+// CheckerPort's own cost for ONE unit of a service.
+// Their reply looks like:
+//   {"price":"1.00","discounts":[{"minQty":1,"maxQty":9,"price":16.5}, ...]}
+// "discounts" holds the cost per voucher by quantity (we always buy 1), and
+// "price" is treated as an extra charge per sale, so it is added on top
+// (the safe choice until CheckerPort confirms what it is).
+// note explains the numbers on the admin page.
 export async function cpServicePrice(serviceName: string): Promise<{ price: number | null; note: string }> {
   const r = await call("GET", "/service-price?serviceName=" + encodeURIComponent(serviceName));
   if (!r.ok) {
     return { price: null, note: (r.errorCode ? r.errorCode + ": " : "") + r.message };
   }
-  const n = findNumber(r.data, 0);
-  let raw = "";
-  try {
-    raw = JSON.stringify(r.data);
-  } catch {
-    raw = String(r.data);
+  const d = r.data || {};
+  const charge = Number(d.price) || 0;
+  const tiers: any[] = Array.isArray(d.discounts) ? d.discounts : [];
+  const one = tiers.find((t) => {
+    const min = Number(t && t.minQty) || 1;
+    const max = t && t.maxQty !== null && t.maxQty !== undefined ? Number(t.maxQty) : Infinity;
+    return min <= 1 && 1 <= max;
+  });
+  const money = (n: number) => "GH\u20B5" + n.toFixed(2);
+
+  if (one && isFinite(Number(one.price))) {
+    const unit = Number(one.price);
+    const total = Math.round((unit + charge) * 100) / 100;
+    const bulk = tiers
+      .filter((t) => t !== one && isFinite(Number(t.price)))
+      .map((t) => (t.maxQty === null || t.maxQty === undefined ? t.minQty + "+" : t.minQty + "-" + t.maxQty) + ": " + money(Number(t.price)))
+      .join(", ");
+    return {
+      price: total,
+      note:
+        "Cost = " + money(unit) + " per voucher" +
+        (charge > 0 ? " + " + money(charge) + " charge" : "") +
+        (bulk ? ". Bulk prices: " + bulk : "") +
+        ".",
+    };
   }
-  raw = String(raw).slice(0, 400);
-  if (n === null) return { price: null, note: "Could not read price from: " + raw };
-  // Shows CheckerPort's full reply until the price field is confirmed
-  return { price: n, note: "Full reply: " + raw };
+  if (charge > 0) return { price: charge, note: "" };
+  return {
+    price: null,
+    note: "CheckerPort shows " + money(charge) + " for this service, so it is not priced on your account yet. Ask CheckerPort to enable it before switching it on.",
+  };
 }
 
 // END OF FILE
