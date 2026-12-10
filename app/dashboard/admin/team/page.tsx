@@ -12,6 +12,7 @@ type Row = {
   variant_name: string | null;
   base: number;
   is_set: boolean;
+  team_base: string;
   leader_cut: string;
   mgr_min: string;
   mgr_max: string;
@@ -28,7 +29,7 @@ export default function AdminTeamPage() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
   const [q, setQ] = useState("");
-  const [bulk, setBulk] = useState({ mode: "percent", cut: "5", low: "0", high: "10", seller: "5", overwrite: false });
+  const [bulk, setBulk] = useState({ mode: "percent", base: "0", cut: "5", low: "0", high: "10", seller: "5", overwrite: false });
 
   async function load() {
     const supabase: any = createClient();
@@ -43,6 +44,7 @@ export default function AdminTeamPage() {
           variant_name: r.variant_name,
           base: Number(r.base || 0),
           is_set: !!r.is_set,
+          team_base: f2(r.team_base),
           leader_cut: f2(r.leader_cut),
           mgr_min: f2(r.mgr_min),
           mgr_max: f2(r.mgr_max),
@@ -82,6 +84,7 @@ export default function AdminTeamPage() {
     const item: any = { kind: r.kind, id: r.item_id, name: name(r) };
     if (clear) item.clear = "true";
     else {
+      item.team_base = r.team_base.trim();
       item.leader_cut = num(r.leader_cut) || 0;
       item.mgr_min = num(r.mgr_min);
       item.mgr_max = num(r.mgr_max);
@@ -101,13 +104,16 @@ export default function AdminTeamPage() {
       () =>
         supabase.rpc("team_admin_fill", {
           p_mode: bulk.mode,
+          p_base_change: Number(bulk.base) || 0,
           p_cut: Number(bulk.cut) || 0,
           p_low: Number(bulk.low) || 0,
           p_high: Number(bulk.high) || 0,
           p_seller: Number(bulk.seller) || 0,
           p_overwrite: bulk.overwrite,
         }),
-      (d) => "Set " + (d?.saved || 0) + " item(s), kept " + (d?.kept || 0) + " already set."
+      (d) =>
+        "Set " + (d?.saved || 0) + " item(s), kept " + (d?.kept || 0) + " already set" +
+        (d?.skipped ? ", skipped " + d.skipped + " (price would drop to 0 or below)" : "") + "."
     );
   }
 
@@ -129,8 +135,9 @@ export default function AdminTeamPage() {
         <p className="text-xs uppercase tracking-wide text-ink/50">Admin</p>
         <h1 className="text-2xl font-bold">Team prices</h1>
         <p className="mt-1 text-sm text-ink/60">
-          For team sales only (Team Leader &rarr; Manager &rarr; Seller). Your price stays yours. Per item you set the
-          Leader&apos;s cut and the price range Managers may choose. Sellers buy at their Manager&apos;s price and may add
+          For team sales only (Team Leader &rarr; Manager &rarr; Seller). Per item you can set a separate team actual
+          price (lower or higher than the normal price), the Leader&apos;s cut and the price range Managers may
+          choose. You keep the team actual price on every team sale. Sellers buy at their Manager&apos;s price and may add
           on top. Items not set up sell at your price with no cuts. Normal vendors and sub-vendors are not affected.
         </p>
         <p className="mt-2 text-sm font-semibold">
@@ -151,6 +158,10 @@ export default function AdminTeamPage() {
             </button>
           ))}
         </div>
+        <label className="text-xs text-ink/60">
+          Change team actual price by ({unit}) &mdash; use minus for cheaper, e.g. -10. 0 = same as normal price
+          <input className={box} inputMode="decimal" value={bulk.base} onChange={(e: any) => setBulk({ ...bulk, base: e.target.value })} />
+        </label>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <label className="text-xs text-ink/60">
             Leader cut ({unit})
@@ -170,8 +181,9 @@ export default function AdminTeamPage() {
           </label>
         </div>
         <p className="text-xs text-ink/60">
-          Example with a {CED} 20.00 item and the numbers above in %: leader gets {CED} 1.00, manager may pick {CED} 21.00 to{" "}
-          {CED} 23.00, a new seller starts at the manager&apos;s price + {CED} 1.00.
+          Example in %: a {CED} 20.00 item with team price change -10 becomes {CED} 18.00 for teams; leader cut 5% ={" "}
+          {CED} 0.90; manager may pick {CED} 18.90 to {CED} 20.70 (extra 0 to 10%); a new seller adds 5% ={" "}
+          {CED} 0.90. Cut and range are worked out from the team actual price.
         </p>
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={bulk.overwrite} onChange={(e: any) => setBulk({ ...bulk, overwrite: e.target.checked })} />
@@ -206,7 +218,8 @@ export default function AdminTeamPage() {
       <div className="flex flex-col gap-3">
         {shown.map((r) => {
           const k = r.kind + r.item_id;
-          const minAllowed = r.base + (num(r.leader_cut) || 0);
+          const teamPrice = num(r.team_base) > 0 ? num(r.team_base) : r.base;
+          const minAllowed = teamPrice + (num(r.leader_cut) || 0);
           return (
             <div key={k} className="rounded-2xl border border-line bg-white p-4 text-sm">
               <div className="flex items-center justify-between gap-2">
@@ -216,8 +229,18 @@ export default function AdminTeamPage() {
                 </span>
               </div>
               <div className="mt-1 text-xs text-ink/60">
-                Your price {CED} {r.base.toFixed(2)}
+                Normal price {CED} {r.base.toFixed(2)} &middot; Team actual price {CED} {teamPrice.toFixed(2)}
               </div>
+              <label className="mt-2 block text-xs text-ink/60">
+                Team actual price (leave empty = normal price)
+                <input
+                  className={box}
+                  inputMode="decimal"
+                  placeholder={r.base.toFixed(2)}
+                  value={r.team_base}
+                  onChange={(e: any) => edit(r, { team_base: e.target.value })}
+                />
+              </label>
               <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <label className="text-xs text-ink/60">
                   Leader cut
@@ -238,7 +261,7 @@ export default function AdminTeamPage() {
               </div>
               {num(r.mgr_min) < minAllowed && (
                 <p className="mt-1 text-xs text-red-600">
-                  Manager min must be at least {CED} {minAllowed.toFixed(2)} (your price + leader cut).
+                  Manager min must be at least {CED} {minAllowed.toFixed(2)} (team actual price + leader cut).
                 </p>
               )}
               <div className="mt-2 flex gap-2">
