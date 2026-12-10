@@ -11,6 +11,7 @@ type Item = { href: string; label: string };
 const HOME_ITEMS: Item[] = [
   { href: "/dashboard", label: "Home" },
   { href: "/dashboard/manual", label: "Manual" },
+  { href: "/dashboard/account", label: "My Account" },
 ];
 
 const VENDOR_ITEMS: Item[] = [
@@ -59,8 +60,9 @@ const MANAGER_ITEMS: Item[] = [
   { href: "/dashboard/team-prices", label: "Team prices" },
   { href: "/dashboard/wallet", label: "My Wallet" },
   { href: "/dashboard/manual", label: "Manual" },
+  { href: "/dashboard/account", label: "My Account" },
 ];
-const MANAGER_OK = ["/dashboard/team", "/dashboard/team-prices", "/dashboard/wallet", "/dashboard/manual"];
+const MANAGER_OK = ["/dashboard/team", "/dashboard/team-prices", "/dashboard/wallet", "/dashboard/manual", "/dashboard/account"];
 const TEAM_ITEM: Item = { href: "/dashboard/team", label: "My Team" };
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
