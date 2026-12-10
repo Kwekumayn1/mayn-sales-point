@@ -83,7 +83,15 @@ export async function lookupVendor(
     .eq("vendor_id", digits)
     .maybeSingle();
   if (!p || p.blocked === true) return null;
-  const name = String(p.full_name || "Mayn Sales Point").trim().slice(0, 24);
+  // Only plain characters every phone can show on a USSD screen
+  const name = String(p.full_name || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9 &.'-]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 24)
+    .trim();
   return { id: String(p.id), name: name || "Mayn Sales Point" };
 }
 
@@ -282,6 +290,10 @@ export async function sendSms(
 ): Promise<boolean> {
   if (!phone) return false;
   return await sendSmsViaProviders(phone, message, ref);
+}
+
+// END OF FILE
+ers(phone, message, ref);
 }
 
 // END OF FILE
