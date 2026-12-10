@@ -16,6 +16,30 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [nameCheck, setNameCheck] = useState<{ ok: boolean; message: string } | null>(null);
+
+  // Checks the business name as they type: allowed characters and not already taken
+  useEffect(() => {
+    const n = fullName.trim();
+    if (n.length < 3) {
+      setNameCheck(null);
+      return;
+    }
+    const t = setTimeout(async () => {
+      const supabase: any = createClient();
+      const { data } = await supabase.rpc("business_name_available", { p_name: n });
+      if (data) setNameCheck({ ok: !!data.ok, message: String(data.message || "") });
+    }, 450);
+    return () => clearTimeout(t);
+  }, [fullName]);
+
+  const slugPreview = fullName
+    .toLowerCase()
+    .replace(/'/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 30)
+    .replace(/-+$/g, "");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -42,6 +66,14 @@ export default function SignupPage() {
     setError(null);
     setLoading(true);
 
+    const check: any = await (createClient() as any).rpc("business_name_available", { p_name: fullName.trim() });
+    if (check && check.data && !check.data.ok) {
+      setNameCheck({ ok: false, message: String(check.data.message || "") });
+      setError(String(check.data.message || "Please choose another business name."));
+      setLoading(false);
+      return;
+    }
+
     const supabase = createClient();
     const { error } = await supabase.auth.signUp({
       email,
@@ -49,7 +81,7 @@ export default function SignupPage() {
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
         data: {
-          full_name: fullName,
+          full_name: fullName.trim().replace(/\s+/g, " "),
           phone,
           ref: teamCode ? null : refCode,
           team: teamCode,
@@ -59,7 +91,11 @@ export default function SignupPage() {
 
     setLoading(false);
     if (error) {
-      setError(error.message);
+      setError(
+        /database error/i.test(error.message)
+          ? "We could not create your account. The business name may have just been taken - please try another name."
+          : error.message
+      );
       return;
     }
     setDone(true);
@@ -136,13 +172,28 @@ export default function SignupPage() {
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-4">
         <div>
-          <label className="text-sm font-medium">Full name</label>
+          <label className="text-sm font-medium">Business name</label>
           <input
             required
+            maxLength={24}
+            placeholder="e.g. Ama Data Hub"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
           />
+          <p className="mt-1 text-xs text-ink/50">
+            Shown on your store and USSD. Letters, numbers, spaces and &amp; . - &apos; only (max 24).
+          </p>
+          {nameCheck && (
+            <p className={`mt-1 text-xs font-semibold ${nameCheck.ok ? "text-leaf" : "text-red-600"}`}>
+              {nameCheck.message}
+            </p>
+          )}
+          {nameCheck && nameCheck.ok && slugPreview.length >= 3 && !(teamInfo && teamInfo.joins_as === "manager") && (
+            <p className="mt-1 text-xs text-ink/60">
+              Your store link will be: <b>/s/{slugPreview}</b>
+            </p>
+          )}
         </div>
         <div>
           <label className="text-sm font-medium">Phone number</label>
@@ -181,7 +232,7 @@ export default function SignupPage() {
 
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || (nameCheck !== null && !nameCheck.ok)}
           className="w-full rounded-pill bg-indigo py-3 text-sm font-medium text-white hover:bg-indigo-light disabled:opacity-60"
         >
           {loading ? "Creating account…" : "Create account"}
