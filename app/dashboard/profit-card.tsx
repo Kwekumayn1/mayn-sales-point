@@ -10,7 +10,7 @@ const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
 // Kente-style stripe in the colours of the Ghana flag
 const KENTE =
-  "repeating-linear-gradient(90deg, #CE1126 0 16px, #FCD116 16px 32px, #006B3F 32px 48px, #111827 48px 64px)";
+  "linear-gradient(90deg, #ff2a40 0%, #b5001a 50%, #16161b 100%)";
 
 export default function ProfitCard(props: {
   profit: number;
@@ -73,7 +73,7 @@ export default function ProfitCard(props: {
       {/* Profit wallet */}
       <div
         className="relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #0B7A4B 0%, #075E54 100%)" }}
+        style={{ backgroundImage: "linear-gradient(135deg, #ff2a40 0%, #e5172f 45%, #a8001a 100%)" }}
       >
         <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
         <div className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/5" />
@@ -95,7 +95,7 @@ export default function ProfitCard(props: {
                 setError("");
               }}
               className="rounded-full px-5 py-2 text-sm font-bold active:scale-95"
-              style={{ background: "#FCD116", color: "#064E3B" }}
+              style={{ background: "#FFFFFF", color: "#B5001A" }}
             >
               {open ? "Close" : "Withdraw"}
             </button>
@@ -120,7 +120,7 @@ export default function ProfitCard(props: {
           <p className="text-xs font-semibold uppercase tracking-wide text-white/60">
             Purchase wallet
           </p>
-          <p className="mt-2 font-display text-3xl" style={{ color: "#FCD116" }}>
+          <p className="mt-2 font-display text-3xl" style={{ color: "#FF6B78" }}>
             {money(props.purchase)}
           </p>
           <p className="mt-1 text-xs text-white/60">
@@ -130,7 +130,7 @@ export default function ProfitCard(props: {
             <Link
               href="/dashboard/wallet"
               className="rounded-full border px-5 py-2 text-sm font-bold active:scale-95"
-              style={{ borderColor: "#FCD116", color: "#FCD116" }}
+              style={{ borderColor: "#FF6B78", color: "#FF6B78" }}
             >
               Top up
             </Link>
