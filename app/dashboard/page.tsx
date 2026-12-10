@@ -5,13 +5,13 @@ import CopyButton from "./copy-button";
 
 // Kente-style stripe in the colours of the Ghana flag
 const KENTE =
-  "repeating-linear-gradient(90deg, #CE1126 0 16px, #FCD116 16px 32px, #006B3F 32px 48px, #111827 48px 64px)";
+  "linear-gradient(90deg, #ff2a40 0%, #b5001a 50%, #16161b 100%)";
 
 const TINTS = [
-  { bg: "#FFF4CC", border: "#F0D24F" },
-  { bg: "#E6F4EA", border: "#9AD1AE" },
-  { bg: "#FDE8E8", border: "#F1A5A5" },
-  { bg: "#F1ECE1", border: "#D3C6A6" },
+  { bg: "#FFF1F2", border: "#FBC4CB" },
+  { bg: "#F5F5F7", border: "#DADAE0" },
+  { bg: "#FFF1F2", border: "#FBC4CB" },
+  { bg: "#F5F5F7", border: "#DADAE0" },
 ];
 
 type Action = { href: string; label: string; icon: string };
@@ -182,9 +182,9 @@ export default async function DashboardPage() {
     isAdmin || level === 1 ? VENDOR_ACTIONS.concat(LEVEL1_ACTIONS) : VENDOR_ACTIONS;
 
   const stats = [
-    { label: "Orders today", value: ordersToday.toLocaleString(), color: "#CE1126" },
-    { label: "Paid orders", value: paidOrders.toLocaleString(), color: "#006B3F" },
-    { label: "SMS units left", value: smsUnits.toLocaleString(), color: "#FCD116" },
+    { label: "Orders today", value: ordersToday.toLocaleString(), color: "#E5172F" },
+    { label: "Paid orders", value: paidOrders.toLocaleString(), color: "#0E9F6E" },
+    { label: "SMS units left", value: smsUnits.toLocaleString(), color: "#16161B" },
     { label: "USSD sessions left", value: ussdSessions.toLocaleString(), color: "#111827" },
   ];
 
@@ -193,14 +193,14 @@ export default async function DashboardPage() {
       {/* Compact profile header */}
       <section
         className="overflow-hidden rounded-3xl shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #075E54 0%, #0B7A6B 55%, #128C7E 100%)" }}
+        style={{ backgroundImage: "radial-gradient(420px 160px at 0% 0%, rgba(229,23,47,0.5), rgba(229,23,47,0) 70%), linear-gradient(135deg, #0b0b0f 0%, #1c1c23 55%, #3a0a12 100%)" }}
       >
         <div className="h-1.5" style={{ backgroundImage: KENTE }} />
         <div className="px-4 pb-4 pt-3 text-white">
           <div className="flex items-center gap-3">
             <div
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold"
-              style={{ background: "#FCD116", color: "#064E3B" }}
+              style={{ background: "#E5172F", color: "#FFFFFF" }}
             >
               {initials}
             </div>
@@ -213,7 +213,7 @@ export default async function DashboardPage() {
           </div>
 
           <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">
-            <span className="rounded-full px-2.5 py-0.5" style={{ background: "#FCD116", color: "#064E3B" }}>
+            <span className="rounded-full px-2.5 py-0.5" style={{ background: "#E5172F", color: "#FFFFFF" }}>
               {roleLabel}
             </span>
             {level !== null && (
@@ -241,7 +241,7 @@ export default async function DashboardPage() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-full px-4 py-2 text-xs font-semibold active:scale-95"
-                  style={{ background: "#FCD116", color: "#064E3B" }}
+                  style={{ background: "#E5172F", color: "#FFFFFF" }}
                 >
                   Open
                 </a>
