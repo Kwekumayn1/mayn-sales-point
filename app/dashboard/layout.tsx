@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useManualNotice, ManualBanner } from "./manual-notice";
 import LogoutButton from "./logout-button";
 
 type Item = { href: string; label: string };
@@ -175,6 +176,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return 0;
   }
 
+  const notice = useManualNotice(ready, pathname);
+  const manualNew = notice.item;
+
   function renderItems(list: Item[]) {
     return list.map((it) => {
       const n = isAdmin ? badgeFor(it.href) : 0;
@@ -187,6 +191,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           }`}
         >
           <span>{it.label}</span>
+          {it.href === "/dashboard/manual" && manualNew && (
+            <span className="ml-2 animate-pulse rounded-full bg-gold px-2 py-0.5 text-[10px] font-black uppercase text-white">
+              New
+            </span>
+          )}
           {n > 0 && (
             <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{n}</span>
           )}
@@ -201,9 +210,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <button
           onClick={() => setOpen(true)}
           aria-label="Open menu"
-          className="rounded-lg bg-white/15 px-3 py-2 text-lg leading-none"
+          className="relative rounded-lg bg-white/15 px-3 py-2 text-lg leading-none"
         >
           &#9776;
+          {manualNew && <span className="absolute -right-1 -top-1 h-3 w-3 animate-pulse rounded-full bg-gold ring-2 ring-white" />}
         </button>
         <span className="msp-badge">M</span>
         <span className="text-base font-extrabold tracking-tight">Mayn Sales Point</span>
@@ -300,6 +310,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             settle. Tap to open.
           </Link>
         )}
+        <ManualBanner notice={notice} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
