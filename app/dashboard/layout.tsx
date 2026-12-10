@@ -180,10 +180,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <Link
           key={it.href}
           href={it.href}
-          className={`flex items-center justify-between rounded-xl px-4 py-3 text-sm ${
-            isActive(it.href)
-              ? "bg-gold/20 font-semibold text-indigo"
-              : "text-ink hover:bg-paper"
+          className={`msp-nav flex items-center justify-between rounded-xl px-4 py-3 text-sm ${
+            isActive(it.href) ? "msp-nav-active font-bold text-white" : "font-semibold text-ink hover:bg-paper"
           }`}
         >
           <span>{it.label}</span>
@@ -197,7 +195,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 flex items-center gap-3 bg-indigo px-4 py-3 text-white shadow md:hidden">
+      <header className="msp-chrome sticky top-0 z-30 flex items-center gap-3 px-4 py-3 text-white shadow-lg md:hidden">
         <button
           onClick={() => setOpen(true)}
           aria-label="Open menu"
@@ -205,7 +203,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         >
           &#9776;
         </button>
-        <span className="font-bold">Mayn Sales Point</span>
+        <span className="msp-badge">M</span>
+        <span className="text-base font-extrabold tracking-tight">Mayn Sales Point</span>
         {isAdmin && pendingTopups + pendingPayouts > 0 && (
           <span className="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold">
             {pendingTopups + pendingPayouts}
@@ -225,12 +224,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between bg-indigo px-5 py-5 text-white">
-          <div className="min-w-0">
-            <div className="text-xs uppercase tracking-wide text-white/70">
-              Mayn Sales Point
+        <div className="msp-chrome flex items-center justify-between px-5 py-6 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="msp-badge">M</span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-300">Mayn Sales Point</div>
+              <div className="mt-0.5 truncate text-lg font-extrabold">{name || "Welcome"}</div>
             </div>
-            <div className="mt-1 truncate font-bold">{name || "Welcome"}</div>
           </div>
           <button
             onClick={() => setOpen(false)}
@@ -244,7 +244,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <nav className="flex-1 space-y-1 px-3 py-4">
           {isManager ? (
             <>
-              <div className="px-4 pb-1 pt-2 text-xs uppercase tracking-wide text-ink/50">Team manager</div>
+              <div className="msp-section px-4 pb-1 pt-2">Team manager</div>
               {renderItems(MANAGER_ITEMS)}
             </>
           ) : (
@@ -252,7 +252,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               {renderItems(HOME_ITEMS)}
               {teamRole && renderItems([TEAM_ITEM])}
 
-              <div className="px-4 pb-1 pt-4 text-xs uppercase tracking-wide text-ink/50">
+              <div className="msp-section px-4 pb-1 pt-4">
                 Vendor tools
               </div>
               {renderItems(
@@ -267,7 +267,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
           {isAdmin && (
             <>
-              <div className="px-4 pb-1 pt-4 text-xs uppercase tracking-wide text-ink/50">
+              <div className="msp-section px-4 pb-1 pt-4">
                 Admin tools
               </div>
               {renderItems(ADMIN_ITEMS)}
@@ -298,7 +298,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             settle. Tap to open.
           </Link>
         )}
-        {children}
+        <div key={pathname} className="msp-page">
+          {children}
+        </div>
       </div>
 
       {waLink && (
