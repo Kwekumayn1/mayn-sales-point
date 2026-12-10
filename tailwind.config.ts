@@ -9,12 +9,13 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#0B141A",
-        indigo: { DEFAULT: "#075E54", light: "#128C7E" },
-        gold: { DEFAULT: "#25D366", dark: "#1DAA57" },
-        leaf: "#128C7E",
-        line: "#D5E7DC",
-        paper: "#F1FAF4",
+        // Black & red "chrome" theme (matches the login page)
+        ink: "#121216",
+        indigo: { DEFAULT: "#16161B", light: "#2B2B33" },
+        gold: { DEFAULT: "#E5172F", dark: "#B5001A" },
+        leaf: "#0E9F6E",
+        line: "#ECE3E5",
+        paper: "#FFF4F5",
       },
       fontFamily: {
         display: [
