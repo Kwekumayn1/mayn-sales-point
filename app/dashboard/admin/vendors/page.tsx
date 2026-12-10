@@ -87,7 +87,7 @@ export default function CreateFirstVendorPage() {
         <input
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
-          placeholder="Full name"
+          placeholder="Business name"
           className="w-full rounded-xl border border-line px-3 py-2 text-sm"
         />
         <input
