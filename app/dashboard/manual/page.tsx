@@ -9,7 +9,18 @@ type Entry = {
   body: string;
   video_url: string | null;
   audio_url: string | null;
+  changed: string;
 };
+
+const SEEN_KEY = "msp_manual_seen";
+
+function readSeen(): string {
+  try {
+    return window.localStorage.getItem(SEEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 const card = "rounded-2xl border border-line bg-white";
 
@@ -46,12 +57,13 @@ export default function ManualPage() {
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState("");
   const [search, setSearch] = useState("");
+  const [seenBefore, setSeenBefore] = useState("");
 
   useEffect(() => {
     (async () => {
       const { data } = await supabase
         .from("manual_entries")
-        .select("id, title, body, video_url, audio_url")
+        .select("id, title, body, video_url, audio_url, created_at, updated_at")
         .eq("published", true)
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: true });
@@ -61,9 +73,33 @@ export default function ManualPage() {
         body: String(x.body || ""),
         video_url: x.video_url ? String(x.video_url) : null,
         audio_url: x.audio_url ? String(x.audio_url) : null,
+        changed: String(x.updated_at || x.created_at || ""),
       }));
       setEntries(list);
-      if (list.length > 0) setOpenId(list[0].id);
+      // What was new since the last visit, then remember this visit
+      const before = readSeen();
+      setSeenBefore(before || new Date(Date.now() - 7 * 86400000).toISOString());
+      const latest = list.reduce((m: string, e: Entry) => (e.changed > m ? e.changed : m), "");
+      try {
+        if (latest) window.localStorage.setItem(SEEN_KEY, latest);
+      } catch {
+        /* ignore */
+      }
+      // Opened from a notification: open that topic
+      let want = "";
+      try {
+        want = new URLSearchParams(window.location.search).get("open") || "";
+      } catch {
+        want = "";
+      }
+      const target = list.find((e: Entry) => e.id === want);
+      if (target) {
+        setOpenId(target.id);
+        setTimeout(() => {
+          const el = document.getElementById("m-" + target.id);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 300);
+      } else if (list.length > 0) setOpenId(list[0].id);
       setLoading(false);
     })();
   }, [supabase]);
@@ -98,8 +134,9 @@ export default function ManualPage() {
         <div className="mt-6 space-y-3">
           {shown.map((e, i) => {
             const open = openId === e.id || q !== "";
+            const isNew = !!seenBefore && e.changed > seenBefore;
             return (
-              <section key={e.id} className={card}>
+              <section key={e.id} id={"m-" + e.id} className={card + (isNew ? " ring-2 ring-gold" : "")}>
                 <button
                   onClick={() => setOpenId(openId === e.id ? "" : e.id)}
                   className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
@@ -109,6 +146,11 @@ export default function ManualPage() {
                       {i + 1}
                     </span>
                     <span className="font-semibold text-ink">{e.title}</span>
+                    {isNew && (
+                      <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                        New
+                      </span>
+                    )}
                   </span>
                   <span className="text-xs text-ink/50">
                     {e.video_url ? "Video " : ""}
