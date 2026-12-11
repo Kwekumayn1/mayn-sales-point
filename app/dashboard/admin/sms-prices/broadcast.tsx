@@ -58,6 +58,11 @@ export default function VendorBroadcast() {
   const [latest, setLatest] = useState<Latest[]>([]);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [showList, setShowList] = useState(false);
+  const [group, setGroup] = useState<"all" | "first">("all");
+  const [firstTotal, setFirstTotal] = useState(0);
+  const [firstWithNumber, setFirstWithNumber] = useState(0);
+  const [firstNoNumber, setFirstNoNumber] = useState(0);
+  const [firstMembers, setFirstMembers] = useState<Latest[]>([]);
   const [message, setMessage] = useState("");
   const [testNumber, setTestNumber] = useState("");
   const [busy, setBusy] = useState("");
@@ -74,6 +79,10 @@ export default function VendorBroadcast() {
         setBlocked(Number(json.blocked) || 0);
         setLatest((json.latest ?? []) as Latest[]);
         setRecent((json.recent ?? []) as Recent[]);
+        setFirstTotal(Number(json.firstTotal) || 0);
+        setFirstWithNumber(Number(json.firstWithNumber) || 0);
+        setFirstNoNumber(Number(json.firstNoNumber) || 0);
+        setFirstMembers((json.firstMembers ?? []) as Latest[]);
         setLoadError("");
       } else {
         setLoadError((json && json.error) || "Could not load the vendor numbers.");
@@ -89,6 +98,10 @@ export default function VendorBroadcast() {
   }, [load]);
 
   const parts = countParts(message);
+  const isFirst = group === "first";
+  const ready = isFirst ? firstWithNumber : withNumber;
+  const groupName = isFirst ? "1st vendors" : "vendors";
+  const shownList = isFirst ? firstMembers : latest;
   const viaMoolre = plainUnder160(message);
 
   async function send(test: boolean) {
@@ -103,7 +116,7 @@ export default function VendorBroadcast() {
     if (!test) {
       if (
         !window.confirm(
-          "Send this message to " + withNumber.toLocaleString() + " vendor number(s)? This cannot be undone."
+          "Send this message to " + ready.toLocaleString() + " " + groupName + " number(s)? This cannot be undone."
         )
       )
         return;
@@ -114,7 +127,7 @@ export default function VendorBroadcast() {
       const res = await fetch("/api/sms/broadcast", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, testNumber: test ? testNumber : "" }),
+        body: JSON.stringify({ message, testNumber: test ? testNumber : "", group }),
       });
       const json: any = await res.json().catch(() => null);
       if (!res.ok || !json || !json.ok) {
@@ -123,7 +136,7 @@ export default function VendorBroadcast() {
         setNotice({
           ok: true,
           text:
-            (json.test ? "Test sent. " : "Broadcast sent. ") +
+            (json.test ? "Test sent. " : json.group === "first" ? "Sent to 1st vendors. " : "Broadcast sent. ") +
             "Delivered to the network: " +
             json.sent +
             (json.failed > 0 ? ". Not sent: " + json.failed : "") +
@@ -160,18 +173,50 @@ export default function VendorBroadcast() {
       )}
 
       <section className={card + " mt-4"}>
+        <p className="text-sm font-bold">Send to</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button
+            onClick={() => setGroup("all")}
+            className={
+              "rounded-xl border-2 px-3 py-3 text-left text-sm " +
+              (!isFirst ? "border-gold bg-paper font-bold" : "border-line bg-white")
+            }
+          >
+            All vendors
+            <span className="block text-xs font-normal text-ink/60">{withNumber.toLocaleString()} numbers</span>
+          </button>
+          <button
+            onClick={() => setGroup("first")}
+            className={
+              "rounded-xl border-2 px-3 py-3 text-left text-sm " +
+              (isFirst ? "border-gold bg-paper font-bold" : "border-line bg-white")
+            }
+          >
+            1st vendors only
+            <span className="block text-xs font-normal text-ink/60">{firstWithNumber.toLocaleString()} numbers</span>
+          </button>
+        </div>
+        {isFirst && (
+          <p className="mt-2 text-xs text-ink/60">
+            Only 1st-level vendors (team leaders). New 1st vendors join this group automatically. Sub-vendors, team
+            managers and sellers are left out.
+          </p>
+        )}
+      </section>
+
+      <section className={card + " mt-4"}>
         {!loaded && <p className="text-sm text-ink/50">Loading...</p>}
         {loaded && loadError && <p className="text-sm text-red-700">{loadError}</p>}
         {loaded && !loadError && (
           <div>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <p className="text-xs text-ink/50">Vendor numbers ready</p>
-                <p className="font-display text-2xl">{withNumber.toLocaleString()}</p>
+                <p className="text-xs text-ink/50">{isFirst ? "1st vendor numbers ready" : "Vendor numbers ready"}</p>
+                <p className="font-display text-2xl">{ready.toLocaleString()}</p>
               </div>
               <div>
                 <p className="text-xs text-ink/50">Accounts with no valid number</p>
-                <p className="font-display text-2xl">{noNumber.toLocaleString()}</p>
+                <p className="font-display text-2xl">{(isFirst ? firstNoNumber : noNumber).toLocaleString()}</p>
               </div>
               <div>
                 <p className="text-xs text-ink/50">Blocked (skipped)</p>
@@ -179,17 +224,23 @@ export default function VendorBroadcast() {
               </div>
             </div>
             <p className="mt-2 text-xs text-ink/50">
-              {accounts.toLocaleString()} accounts in total. Duplicate numbers are counted once.
+              {isFirst
+                ? firstTotal.toLocaleString() + " 1st vendors in total. Duplicate numbers are counted once."
+                : accounts.toLocaleString() + " accounts in total. Duplicate numbers are counted once."}
             </p>
             <button
               className="mt-3 text-sm font-semibold text-indigo underline"
               onClick={() => setShowList((s) => !s)}
             >
-              {showList ? "Hide newest vendors" : "Show newest vendors and their numbers"}
+              {showList
+                ? "Hide the list"
+                : isFirst
+                  ? "Show all 1st vendors and their numbers"
+                  : "Show newest vendors and their numbers"}
             </button>
             {showList && (
               <div className="mt-3 divide-y divide-line">
-                {latest.map((v, i) => (
+                {shownList.map((v, i) => (
                   <div key={v.vendorId + "-" + i} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <div className="min-w-0">
                       <div className="truncate font-semibold">{v.name || "No name"}</div>
@@ -200,7 +251,7 @@ export default function VendorBroadcast() {
                     </div>
                   </div>
                 ))}
-                {latest.length === 0 && <p className="py-2 text-sm text-ink/50">No accounts yet.</p>}
+                {shownList.length === 0 && <p className="py-2 text-sm text-ink/50">No accounts yet.</p>}
               </div>
             )}
             <button className="mt-3 text-xs font-semibold text-indigo underline" onClick={() => void load()}>
@@ -214,7 +265,7 @@ export default function VendorBroadcast() {
         <h3 className="font-display text-lg text-indigo">Write your message</h3>
         <textarea
           className={input + " mt-3 min-h-[120px]"}
-          placeholder="Type the message for all vendors"
+          placeholder={isFirst ? "Type the message for your 1st vendors" : "Type the message for all vendors"}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
         />
@@ -243,9 +294,13 @@ export default function VendorBroadcast() {
         <button
           className={button + " mt-3 w-full"}
           onClick={() => void send(false)}
-          disabled={busy !== "" || withNumber === 0 || message.trim().length === 0}
+          disabled={busy !== "" || ready === 0 || message.trim().length === 0}
         >
-          {busy === "all" ? "Sending..." : "Send to all " + withNumber.toLocaleString() + " vendors"}
+          {busy === "all"
+            ? "Sending..."
+            : isFirst
+              ? "Send to " + ready.toLocaleString() + " 1st vendors"
+              : "Send to all " + ready.toLocaleString() + " vendors"}
         </button>
       </section>
 
@@ -254,9 +309,9 @@ export default function VendorBroadcast() {
         <div className="mt-3 divide-y divide-line">
           {recent.map((r) => (
             <div key={r.id} className="py-3 text-sm">
-              <div className="line-clamp-2">{r.message}</div>
+              <div className="line-clamp-2">{r.message.replace(/^\[1st vendors\] /, "")}</div>
               <div className="mt-1 text-xs text-ink/50">
-                {new Date(r.created_at).toLocaleString()} &middot; {r.is_test ? "test" : "all vendors"} &middot;{" "}
+                {new Date(r.created_at).toLocaleString()} &middot; {r.is_test ? "test" : r.message.indexOf("[1st vendors] ") === 0 ? "1st vendors" : "all vendors"} &middot;{" "}
                 {r.sent_count} sent, {r.failed_count} not sent &middot; {r.provider || "-"}
               </div>
             </div>
