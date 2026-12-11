@@ -293,7 +293,3 @@ export async function sendSms(
 }
 
 // END OF FILE
-ers(phone, message, ref);
-}
-
-// END OF FILE
