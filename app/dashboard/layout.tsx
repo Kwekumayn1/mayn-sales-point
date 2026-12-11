@@ -59,12 +59,14 @@ const ADMIN_ITEMS: Item[] = [
 const MANAGER_ITEMS: Item[] = [
   { href: "/dashboard/team", label: "My Team" },
   { href: "/dashboard/team-prices", label: "Team prices" },
+  { href: "/dashboard/downline-orders", label: "Sub-vendor sales" },
   { href: "/dashboard/wallet", label: "My Wallet" },
   { href: "/dashboard/manual", label: "Manual" },
   { href: "/dashboard/account", label: "My Account" },
 ];
-const MANAGER_OK = ["/dashboard/team", "/dashboard/team-prices", "/dashboard/wallet", "/dashboard/manual", "/dashboard/account"];
+const MANAGER_OK = ["/dashboard/team", "/dashboard/team-prices", "/dashboard/downline-orders", "/dashboard/wallet", "/dashboard/manual", "/dashboard/account"];
 const TEAM_ITEM: Item = { href: "/dashboard/team", label: "My Team" };
+const DOWNLINE_ITEM: Item = { href: "/dashboard/downline-orders", label: "Sub-vendor sales" };
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "";
@@ -263,6 +265,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <>
               {renderItems(HOME_ITEMS)}
               {teamRole && renderItems([TEAM_ITEM])}
+              {!isAdmin && level === 1 && renderItems([DOWNLINE_ITEM])}
 
               <div className="msp-section px-4 pb-1 pt-4">
                 Vendor tools
