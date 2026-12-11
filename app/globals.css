@@ -164,14 +164,14 @@ a.text-indigo:hover {
 }
 
 /* ----- Page transitions ----- */
+/* Page fade uses opacity only: moving a whole page would trap pop-ups and
+   bottom bars inside it on iPhone, so they could end up off screen. */
 @keyframes msp-page-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 @keyframes msp-pop-in {
@@ -203,7 +203,33 @@ a.text-indigo:hover {
 /* Public pages (store, checkout, checker) fade in too */
 body > main:not(.msp),
 body > div > main:not(.msp) {
-  animation: msp-page-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: msp-page-in 0.35s ease both;
+}
+
+/* Pop-ups (package chooser) */
+@keyframes msp-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes msp-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.msp-modal-backdrop {
+  animation: msp-fade 0.2s ease both;
+}
+.msp-modal-card {
+  animation: msp-sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 /* Thin red scrollbar on desktop */
