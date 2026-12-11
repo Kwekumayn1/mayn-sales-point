@@ -205,80 +205,110 @@ export default function CheckoutPage() {
     );
   }
 
-  return (
-    <main className="mx-auto max-w-md px-6 py-16">
-      {imageUrl && (
-        <img
-          src={imageUrl}
-          alt=""
-          className="mb-4 h-48 w-full rounded object-cover"
-        />
-      )}
-      <p className="text-xs uppercase tracking-wide text-ink/50">
-        {vendorName} — Store
-      </p>
-      <h1 className="mt-1 font-display text-2xl text-indigo">{itemLabel}</h1>
-      {displayPrice !== null && (
-        <p className="mt-2 font-display text-lg text-indigo">
-          GH₵{displayPrice.toFixed(2)}
-        </p>
-      )}
-      {displayPrice !== null && fee > 0 && (
-        <div className="mt-3 space-y-1 rounded-xl border border-line px-4 py-3 text-sm">
-          <div className="flex justify-between text-ink/70">
-            <span>Price</span>
-            <span>GH₵{displayPrice.toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between text-ink/70">
-            <span>Service fee</span>
-            <span>GH₵{fee.toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between border-t border-line pt-1 font-semibold text-indigo">
-            <span>Total to pay</span>
-            <span>GH₵{(Math.round((displayPrice + fee) * 100) / 100).toFixed(2)}</span>
-          </div>
-        </div>
-      )}
+  const total = displayPrice !== null ? Math.round((displayPrice + fee) * 100) / 100 : null;
+  // Fields asking for a phone number (e.g. Beneficiary) get the big number box
+  const isPhone = (f: any) =>
+    f.field_type === "tel" || /(number|phone|beneficiary|recipient|msisdn|contact|mobile)/i.test(String(f.label || ""));
+  const pretty = (v: string) => {
+    const d = String(v || "").replace(/\D/g, "");
+    return d.length === 10 ? d.slice(0, 3) + " " + d.slice(3, 6) + " " + d.slice(6) : d;
+  };
 
-      <form onSubmit={handleSubmit} className="mt-8 space-y-4">
-        {customFields.length === 0 && (
-          <p className="text-sm text-ink/60">
-            No extra details needed — just confirm your purchase below.
-          </p>
+  return (
+    <main className="mx-auto max-w-md px-4 pb-16 pt-6">
+      <div className="overflow-hidden rounded-3xl bg-white shadow-xl ring-1 ring-black/5">
+        {imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt="" className="h-40 w-full object-cover" />
+        )}
+        <div className="msp-chrome px-5 py-4 text-white">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-300">{vendorName} &mdash; Store</p>
+          <h1 className="mt-1 text-2xl font-black leading-tight">{itemLabel}</h1>
+          {displayPrice !== null && (
+            <p className="mt-1 text-xl font-extrabold">GH&#8373;{displayPrice.toFixed(2)}</p>
+          )}
+        </div>
+
+        {displayPrice !== null && fee > 0 && (
+          <div className="space-y-1.5 border-b border-line px-5 py-4 text-sm">
+            <div className="flex justify-between text-ink/80">
+              <span>Price</span>
+              <span className="font-semibold">GH&#8373;{displayPrice.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-ink/80">
+              <span>Service fee</span>
+              <span className="font-semibold">GH&#8373;{fee.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between border-t border-line pt-2 text-base font-black text-ink">
+              <span>Total to pay</span>
+              <span>GH&#8373;{(total as number).toFixed(2)}</span>
+            </div>
+          </div>
         )}
 
-        {customFields.map((f) => (
-          <div key={f.id}>
-            <label className="text-sm font-medium">
-              {f.label}
-              {f.is_required && " *"}
-            </label>
-            <input
-              required={f.is_required}
-              type={f.field_type === "number" ? "number" : f.field_type}
-              value={fieldValues[f.label] ?? ""}
-              onChange={(e) =>
-                setFieldValues((prev) => ({ ...prev, [f.label]: e.target.value }))
-              }
-              className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
-            />
-          </div>
-        ))}
+        <form onSubmit={handleSubmit} className="space-y-5 px-5 py-5">
+          {customFields.length === 0 && (
+            <p className="text-sm font-medium text-ink/70">No extra details needed &mdash; just confirm below.</p>
+          )}
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+          {customFields.map((f) => {
+            const phone = isPhone(f);
+            const val = fieldValues[f.label] ?? "";
+            return (
+              <div key={f.id}>
+                <label className="block text-base font-extrabold text-ink">
+                  {f.label}
+                  {f.is_required && <span className="text-gold"> *</span>}
+                </label>
+                {phone && (
+                  <p className="mt-1 text-sm font-semibold text-gold">
+                    Enter the phone number that should receive the data.
+                  </p>
+                )}
+                <input
+                  required={f.is_required}
+                  type={phone ? "tel" : f.field_type === "number" ? "number" : f.field_type}
+                  inputMode={phone ? "tel" : undefined}
+                  autoComplete={phone ? "tel" : undefined}
+                  placeholder={phone ? "e.g. 0241234567" : "Type here"}
+                  value={val}
+                  onChange={(e) => setFieldValues((prev) => ({ ...prev, [f.label]: e.target.value }))}
+                  className={
+                    phone
+                      ? "mt-2 w-full rounded-2xl border-2 border-ink bg-white px-4 py-4 text-2xl font-extrabold tracking-wider text-ink placeholder:text-base placeholder:font-semibold placeholder:tracking-normal placeholder:text-ink/40"
+                      : "mt-2 w-full rounded-2xl border-2 border-ink/70 bg-white px-4 py-3 text-base font-bold text-ink placeholder:font-normal placeholder:text-ink/40"
+                  }
+                />
+                {phone && val.replace(/\D/g, "").length >= 9 && (
+                  <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm font-bold text-ink">
+                    Data will be sent to: <span className="text-lg tracking-wider text-gold">{pretty(val)}</span>
+                  </p>
+                )}
+                {phone && (
+                  <p className="mt-2 text-xs font-medium text-ink/70">
+                    Please check the number carefully. Data sent to a wrong number cannot be reversed.
+                  </p>
+                )}
+              </div>
+            );
+          })}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-pill bg-indigo py-3 text-sm font-medium text-white hover:bg-indigo-light disabled:opacity-60"
-        >
-          {submitting
-            ? "Redirecting to payment…"
-            : displayPrice !== null && fee > 0
-            ? "Pay GH₵" + (Math.round((displayPrice + fee) * 100) / 100).toFixed(2) + " with Mobile Money"
-            : "Pay with Mobile Money"}
-        </button>
-      </form>
+          {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{error}</p>}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full rounded-pill bg-gold py-4 text-lg font-extrabold text-white disabled:opacity-60"
+          >
+            {submitting
+              ? "Redirecting to payment\u2026"
+              : total !== null && fee > 0
+              ? "Pay GH\u20B5" + total.toFixed(2) + " with Mobile Money"
+              : "Pay with Mobile Money"}
+          </button>
+          <p className="text-center text-xs font-medium text-ink/60">Secure payment by Mobile Money</p>
+        </form>
+      </div>
     </main>
   );
 }
