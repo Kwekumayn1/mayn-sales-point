@@ -73,20 +73,37 @@ type VendorRow = {
   phone: string; // normalized, or "" when missing or invalid
   hasRaw: boolean;
   blocked: boolean;
+  first: boolean; // 1st-level vendor (no upline vendor, not a team member)
 };
+
+type Group = "all" | "first";
+const GROUP_TAG = "[1st vendors] ";
 
 async function loadVendors(admin: any): Promise<VendorRow[]> {
   const out: VendorRow[] = [];
+  const rows: any[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("profiles")
-      .select("id, full_name, phone, vendor_id, blocked")
+      .select("id, full_name, phone, vendor_id, blocked, role, parent_vendor_id, team_role")
       .order("id")
       .range(from, from + 999);
     if (error) break;
     const list = data ?? [];
-    for (const p of list as any[]) {
+    for (const p of list as any[]) rows.push(p);
+    if (list.length < 1000) break;
+  }
+  // 1st-level vendors: same rule as the site's vendor levels. Worked out on
+  // every load, so new 1st vendors join this group automatically.
+  const roleOf: Record<string, string> = {};
+  for (const p of rows) roleOf[String(p.id)] = String(p.role || "");
+  for (const p of rows) {
       const raw = p.phone ? String(p.phone).trim() : "";
+      const parentRole = p.parent_vendor_id ? roleOf[String(p.parent_vendor_id)] || "" : "";
+      const first =
+        p.role === "vendor" &&
+        !p.team_role &&
+        (!p.parent_vendor_id || parentRole === "admin" || parentRole === "super_admin");
       out.push({
         id: String(p.id),
         name: p.full_name ? String(p.full_name).trim() : "",
@@ -94,18 +111,18 @@ async function loadVendors(admin: any): Promise<VendorRow[]> {
         phone: raw ? normalizePhone(raw) : "",
         hasRaw: raw.length > 0,
         blocked: p.blocked === true,
+        first,
       });
-    }
-    if (list.length < 1000) break;
   }
   return out;
 }
 
 // Unique numbers of vendors who are not blocked
-function audience(vendors: VendorRow[]): string[] {
+function audience(vendors: VendorRow[], group: Group = "all"): string[] {
   const seen = new Set<string>();
   for (const v of vendors) {
     if (v.blocked || !v.phone) continue;
+    if (group === "first" && !v.first) continue;
     seen.add(v.phone);
   }
   return Array.from(seen);
@@ -120,6 +137,17 @@ export async function GET() {
   const numbers = audience(vendors);
 
   const noNumber = vendors.filter((v) => !v.blocked && !v.phone).length;
+  const firsts = vendors.filter((v) => v.first);
+  const firstNumbers = audience(vendors, "first");
+  const firstMembers = firsts
+    .slice()
+    .sort((a, b) => (parseInt(b.vendorId, 10) || 0) - (parseInt(a.vendorId, 10) || 0))
+    .map((v) => ({
+      vendorId: v.vendorId,
+      name: v.name,
+      phone: v.phone ? "0" + v.phone.slice(3) : "",
+      blocked: v.blocked,
+    }));
   const blocked = vendors.filter((v) => v.blocked).length;
 
   // Newest accounts have the highest vendor IDs
@@ -147,6 +175,10 @@ export async function GET() {
     noNumber,
     blocked,
     latest,
+    firstTotal: firsts.length,
+    firstWithNumber: firstNumbers.length,
+    firstNoNumber: firsts.filter((v) => !v.blocked && !v.phone).length,
+    firstMembers,
     recent: recent ?? [],
   });
 }
@@ -169,8 +201,10 @@ export async function POST(request: Request) {
 
   let message = "";
   let testNumber = "";
+  let group: Group = "all";
   try {
     const body: any = await request.json();
+    group = body?.group === "first" ? "first" : "all";
     message = typeof body?.message === "string" ? body.message.trim() : "";
     testNumber = typeof body?.testNumber === "string" ? body.testNumber.trim() : "";
   } catch {
@@ -213,10 +247,13 @@ export async function POST(request: Request) {
         { status: 429 }
       );
     }
-    phones = audience(await loadVendors(admin));
+    phones = audience(await loadVendors(admin), group);
     if (phones.length === 0) {
       return NextResponse.json(
-        { ok: false, error: "No vendor has a valid phone number yet." },
+        {
+          ok: false,
+          error: group === "first" ? "No 1st vendor has a valid phone number yet." : "No vendor has a valid phone number yet.",
+        },
         { status: 400 }
       );
     }
@@ -226,7 +263,7 @@ export async function POST(request: Request) {
   await admin.from("sms_broadcasts").insert({
     id: broadcastId,
     admin_id: ctx.userId,
-    message,
+    message: (group === "first" ? GROUP_TAG : "") + message,
     recipient_count: phones.length,
     is_test: isTest,
   });
@@ -279,6 +316,7 @@ export async function POST(request: Request) {
     failed,
     provider,
     test: isTest,
+    group,
   });
 }
 
