@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import ListingBuy from "./listing-buy";
 
@@ -163,6 +164,21 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
     })();
   }, [params.slug]);
 
+  // While the pop-up is open: stop the page behind it scrolling, Esc closes it
+  useEffect(() => {
+    if (!openKey) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenKey(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openKey]);
+
   if (loading) return <main className="p-8 text-center text-indigo-light">Loading...</main>;
   if (notFound)
     return (
@@ -253,66 +269,108 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
         })}
       </div>
 
-      {open && (
-        <div className="fixed inset-x-0 bottom-0 z-20 max-h-[85vh] overflow-y-auto border-t border-line bg-white p-4 shadow-2xl">
-          <div className="mx-auto flex max-w-xl flex-col gap-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-base font-bold">{open.name}</div>
-                {open.description && <div className="mt-0.5 text-xs text-ink/60">{open.description}</div>}
-              </div>
-              <button
-                onClick={() => setOpenKey(null)}
-                className="rounded-pill bg-paper px-3 py-1 text-sm"
-                aria-label="Close"
-              >
-                {"\u2715"}
-              </button>
-            </div>
-
-            {open.listingId ? (
-              <ListingBuy
-                key={open.listingId}
-                listingId={open.listingId}
-                slug={params.slug}
-                price={Number(open.directPrice)}
-              />
-            ) : (
-              <>
-                {open.variants.length > 0 && (
-                  <select
-                    value={selectedVariant(open)?.id}
-                    onChange={(e) => setVariantId({ ...variantId, [open.key]: e.target.value })}
-                    className="w-full rounded-xl border border-line bg-white p-3 text-base"
-                  >
-                    {open.variants.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name} - {CED} {x.price.toFixed(2)}
-                      </option>
-                    ))}
-                  </select>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="msp-modal-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
+            onClick={() => setOpenKey(null)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="msp-modal-card flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="msp-chrome flex items-center gap-3 p-4 text-white">
+                {open.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={open.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
                 )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg font-extrabold leading-tight">{open.name}</div>
+                  <div className="mt-0.5 text-xs text-white/70">
+                    {open.variants.length > 1 ? "Choose a package" : open.description || "Tap Buy now to continue"}
+                  </div>
+                </div>
+                <button
+                  onClick={() => setOpenKey(null)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-lg"
+                  aria-label="Close"
+                >
+                  {"\u2715"}
+                </button>
+              </div>
 
-                {(() => {
-                  const sv = open.variants.length ? selectedVariant(open) : undefined;
-                  const price = sv ? sv.price : open.directPrice;
-                  const href = sv
-                    ? `/checkout?vendor=${vendorId}&variant=${sv.id}`
-                    : `/checkout?vendor=${vendorId}&product=${open.productId}`;
-                  return (
-                    <a
-                      href={href}
-                      className="block rounded-pill bg-gold py-3 text-center text-base font-bold text-white shadow"
-                    >
-                      Buy now - {CED} {Number(price).toFixed(2)}
-                    </a>
-                  );
-                })()}
-              </>
-            )}
-          </div>
-        </div>
-      )}
+              {open.listingId ? (
+                <div className="overflow-y-auto p-4">
+                  {open.description && <p className="mb-3 text-sm text-ink/70">{open.description}</p>}
+                  <ListingBuy
+                    key={open.listingId}
+                    listingId={open.listingId}
+                    slug={params.slug}
+                    price={Number(open.directPrice)}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 overflow-y-auto p-4">
+                    {open.variants.length > 1 && open.description && (
+                      <p className="mb-3 text-sm text-ink/70">{open.description}</p>
+                    )}
+                    {open.variants.length > 0 ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        {open.variants.map((x) => {
+                          const on = selectedVariant(open)?.id === x.id;
+                          return (
+                            <button
+                              key={x.id}
+                              onClick={() => setVariantId({ ...variantId, [open.key]: x.id })}
+                              className={`rounded-2xl border-2 p-3 text-left ${
+                                on ? "border-gold bg-paper shadow-md" : "border-line bg-white"
+                              }`}
+                            >
+                              <div className="text-base font-extrabold leading-tight">{x.name}</div>
+                              <div className={`mt-1 text-sm font-bold ${on ? "text-gold" : "text-ink/70"}`}>
+                                {CED} {x.price.toFixed(2)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl bg-paper p-4 text-center">
+                        <div className="text-sm text-ink/60">Price</div>
+                        <div className="text-2xl font-black">
+                          {CED} {Number(open.directPrice).toFixed(2)}
+                        </div>
+                        {open.description && <p className="mt-2 text-sm text-ink/70">{open.description}</p>}
+                      </div>
+                    )}
+                  </div>
+                  <div className="border-t border-line bg-white p-4">
+                    {(() => {
+                      const sv = open.variants.length ? selectedVariant(open) : undefined;
+                      const price = sv ? sv.price : open.directPrice;
+                      const href = sv
+                        ? `/checkout?vendor=${vendorId}&variant=${sv.id}`
+                        : `/checkout?vendor=${vendorId}&product=${open.productId}`;
+                      return (
+                        <a
+                          href={href}
+                          className="block rounded-pill bg-gold py-4 text-center text-lg font-extrabold text-white shadow"
+                        >
+                          Buy {sv ? sv.name + " " : ""}now - {CED} {Number(price).toFixed(2)}
+                        </a>
+                      );
+                    })()}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </main>
   );
 }
