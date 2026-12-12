@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import LeaderEarnings from "./leader-earnings";
+import RateCard from "./rate-card";
 
 const CED = "GH₵";
 const NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
@@ -207,6 +208,7 @@ export default function TeamPage() {
       )}
 
       {o.role === "leader" && <LeaderEarnings />}
+      {o.role === "leader" && <RateCard />}
 
       {canRecruit && (
         <section className="rounded-2xl border border-line bg-white p-4 text-sm">
