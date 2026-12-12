@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import LeaderEarnings from "./leader-earnings";
 
 const CED = "GH₵";
 const NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
@@ -204,6 +205,8 @@ export default function TeamPage() {
           <p className="text-xs text-ink/50">Your normal store profits stay in My Wallet, separate from this.</p>
         </section>
       )}
+
+      {o.role === "leader" && <LeaderEarnings />}
 
       {canRecruit && (
         <section className="rounded-2xl border border-line bg-white p-4 text-sm">
