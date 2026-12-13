@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { useManualNotice, ManualBanner } from "./manual-notice";
+import { useManualNotice, ManualBanner, MaynTVButton } from "./manual-notice";
 import LogoutButton from "./logout-button";
 
 type Item = { href: string; label: string };
@@ -314,6 +314,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Link>
         )}
         <ManualBanner notice={notice} />
+        <MaynTVButton notice={notice} pathname={pathname} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
