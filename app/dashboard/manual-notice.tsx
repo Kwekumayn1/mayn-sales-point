@@ -84,5 +84,30 @@ export function ManualBanner({ notice }: { notice: ManualNotice }) {
   );
 }
 
+// Floating MaynTV button on every dashboard page (sits above the WhatsApp button)
+export function MaynTVButton({ notice, pathname }: { notice: ManualNotice; pathname: string }) {
+  if (pathname.startsWith("/dashboard/manual")) return null;
+  const isNew = !!notice.item;
+  return (
+    <Link
+      href={isNew && notice.item ? "/dashboard/manual?open=" + notice.item.id : "/dashboard/manual"}
+      aria-label="Open MaynTV"
+      className="msp-tv-fab msp-chrome fixed bottom-[5.75rem] right-5 z-30 flex h-14 w-14 flex-col items-center justify-center rounded-2xl text-white shadow-xl ring-2 ring-white/70 active:scale-95"
+    >
+      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gold text-[11px] leading-none">
+        {"\u25B6"}
+      </span>
+      <span className="mt-0.5 text-[10px] font-black leading-none tracking-tight">
+        Mayn<span className="text-red-300">TV</span>
+      </span>
+      {isNew && (
+        <span className="absolute -right-2 -top-2 animate-pulse rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-black uppercase text-white ring-2 ring-white">
+          New
+        </span>
+      )}
+    </Link>
+  );
+}
+
 // END OF FILE
     
