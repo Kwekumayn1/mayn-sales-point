@@ -11,7 +11,7 @@ type Item = { href: string; label: string };
 
 const HOME_ITEMS: Item[] = [
   { href: "/dashboard", label: "Home" },
-  { href: "/dashboard/manual", label: "Manual" },
+  { href: "/dashboard/manual", label: "MaynTV" },
   { href: "/dashboard/account", label: "My Account" },
 ];
 
@@ -50,7 +50,7 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/sms-provider", label: "SMS provider" },
   { href: "/dashboard/admin/ussd-prices", label: "USSD prices" },
   { href: "/dashboard/admin/ussd-usage", label: "USSD usage" },
-  { href: "/dashboard/admin/manual", label: "Manual editor" },
+  { href: "/dashboard/admin/manual", label: "MaynTV editor" },
   { href: "/dashboard/admin/checker", label: "Results Checker" },
   { href: "/dashboard/admin/team", label: "Team prices" },
 ];
@@ -61,7 +61,7 @@ const MANAGER_ITEMS: Item[] = [
   { href: "/dashboard/team-prices", label: "Team prices" },
   { href: "/dashboard/downline-orders", label: "Sub-vendor sales" },
   { href: "/dashboard/wallet", label: "My Wallet" },
-  { href: "/dashboard/manual", label: "Manual" },
+  { href: "/dashboard/manual", label: "MaynTV" },
   { href: "/dashboard/account", label: "My Account" },
 ];
 const MANAGER_OK = ["/dashboard/team", "/dashboard/team-prices", "/dashboard/downline-orders", "/dashboard/wallet", "/dashboard/manual", "/dashboard/account"];
