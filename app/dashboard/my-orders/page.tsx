@@ -34,6 +34,16 @@ function delivery(r: any): any {
   return null;
 }
 
+// Justice says "QUEUED" while MTN verifies a number that is new to MTN UP2U
+function isQueuedMtn(r: any, notes: Record<string, any>): boolean {
+  const n = notes[r.order_id];
+  if (!n) return false;
+  const msg = String(n.supplier_message || "").toUpperCase();
+  const supplier = String(n.supplier || "justice").toLowerCase();
+  const done = r.supplier_status === "completed" || r.supplier_status === "failed";
+  return !done && supplier !== "xpres" && msg.indexOf("QUEUE") !== -1 && /mtn/i.test(String(r.product || ""));
+}
+
 function when(iso: string): string {
   try {
     return new Date(iso).toLocaleString("en-GB", {
@@ -56,6 +66,7 @@ export default function MyOrdersPage() {
   const [search, setSearch] = useState("");
 
   const [refreshing, setRefreshing] = useState(false);
+  const [notes, setNotes] = useState<Record<string, any>>({});
 
   async function loadRows() {
     const supabase: any = createClient();
@@ -66,6 +77,16 @@ export default function MyOrdersPage() {
       return;
     }
     setRows(data || []);
+    // Supplier status words (e.g. QUEUED) for orders still on their way
+    const ids = (data || [])
+      .filter((r: any) => r.supplier_status && r.supplier_status !== "completed")
+      .map((r: any) => r.order_id);
+    if (ids.length) {
+      const res: any = await supabase.rpc("my_orders_supplier_notes", { p_ids: ids });
+      const map: Record<string, any> = {};
+      (res && res.data ? res.data : []).forEach((n: any) => (map[n.order_id] = n));
+      setNotes(map);
+    } else setNotes({});
   }
 
   async function syncAndReload() {
@@ -89,8 +110,11 @@ export default function MyOrdersPage() {
   }, []);
 
   const q = search.trim().toLowerCase();
+  const queuedCount = rows.filter((r: any) => isQueuedMtn(r, notes)).length;
   const shown = rows.filter((r: any) => {
-    if (filter !== "all" && r.status !== filter) return false;
+    if (filter === "queued") {
+      if (!isQueuedMtn(r, notes)) return false;
+    } else if (filter !== "all" && r.status !== filter) return false;
     if (!q) return true;
     const hay = [r.order_number, r.phone, r.product, r.item, r.customer]
       .map((x: any) => String(x || "").toLowerCase())
@@ -104,6 +128,7 @@ export default function MyOrdersPage() {
     ["delivered", "Delivered"],
     ["pending_payment", "Awaiting payment"],
   ];
+  if (queuedCount > 0) tabs.splice(1, 0, ["queued", "MTN verification (" + queuedCount + ")"]);
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
@@ -142,6 +167,15 @@ export default function MyOrdersPage() {
         ))}
       </div>
 
+      {queuedCount > 0 && filter !== "queued" && (
+        <button
+          onClick={() => setFilter("queued")}
+          className="mt-3 w-full rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-left text-sm font-semibold text-amber-900"
+        >
+          {queuedCount} order(s) waiting for MTN number verification. Tap to see them.
+        </button>
+      )}
+
       {err && <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</div>}
       {loading && <p className="mt-6 text-sm text-ink/60">Loading...</p>}
 
@@ -166,7 +200,19 @@ export default function MyOrdersPage() {
               {r.phone ? <span>To: {r.phone}</span> : null}
               <span>GH&#8373; {Number(r.price).toFixed(2)}</span>
             </div>
-            {delivery(r) && (
+            {isQueuedMtn(r, notes) ? (
+              <div className="mt-2 rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-xs text-amber-900">
+                <div className="text-sm font-extrabold">Queued: MTN number verification</div>
+                <p className="mt-1">
+                  This number is being verified to be added as a new MTN UP2U customer. After verification the data
+                  will be sent, and future purchases to this number are usually delivered faster.
+                </p>
+                <p className="mt-1 font-semibold">
+                  Please ask your customer to be patient during the verification period, or speak to the admin about
+                  this order.
+                </p>
+              </div>
+            ) : delivery(r) && (
               <div className={"mt-1 text-xs font-medium " + delivery(r).cls}>
                 Delivery: {delivery(r).text}
                 {r.supplier_sent_at ? " (sent " + when(r.supplier_sent_at) + ")" : ""}
