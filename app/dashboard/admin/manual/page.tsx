@@ -225,7 +225,7 @@ export default function AdminManualPage() {
       }
       resetForm();
       await load();
-      setNotice({ ok: true, text: "Saved. Vendors can see it on their Manual page." });
+      setNotice({ ok: true, text: "Saved. Vendors can see it on MaynTV." });
     } catch (e: any) {
       setNotice({ ok: false, text: "Could not save: " + (e && e.message ? e.message : "please try again.") });
     }
@@ -287,7 +287,7 @@ export default function AdminManualPage() {
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
       <p className="text-xs uppercase tracking-wide text-ink/50">Admin</p>
-      <h1 className="mt-1 font-display text-2xl text-indigo">Manual editor</h1>
+      <h1 className="mt-1 font-display text-2xl text-indigo">MaynTV editor</h1>
       <p className="mt-1 text-sm text-ink/60">
         Write how-to sections for vendors. Each section can have text, a video and an audio recording.
       </p>
