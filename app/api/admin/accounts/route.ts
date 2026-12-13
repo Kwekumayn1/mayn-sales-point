@@ -59,6 +59,15 @@ export async function POST(request: Request) {
       }
     });
 
+    // Team managers and sellers belong to a team leader, not the upline tree
+    const { data: tcheck } = await admin.from("profiles").select("team_role").eq("id", id).maybeSingle();
+    if (tcheck && tcheck.team_role) {
+      return NextResponse.json(
+        { error: "This account is a team " + tcheck.team_role + ". Team members stay with their team and cannot be moved here." },
+        { status: 400 }
+      );
+    }
+
     let np: any = null;
     if (rawParent !== "0") {
       const found = await admin
@@ -229,7 +238,12 @@ export async function POST(request: Request) {
   const ids = list.map((r) => r.id);
   if (ids.length === 0) return NextResponse.json({ accounts: [] });
 
-  const parentIds = Array.from(new Set(list.map((r) => r.parent_vendor_id).filter(Boolean)));
+  const parentIds = Array.from(
+    new Set(list.map((r) => r.parent_vendor_id).concat(list.map((r) => r.team_parent)).filter(Boolean))
+  );
+  const { data: teamKids } = await admin.from("profiles").select("team_parent").in("team_parent", ids).limit(5000);
+  const teamCount = new Map<string, number>();
+  (teamKids || []).forEach((k: any) => teamCount.set(k.team_parent, (teamCount.get(k.team_parent) || 0) + 1));
   const [parents, kids, wallets, orders] = await Promise.all([
     parentIds.length
       ? admin.from("profiles").select("id, full_name, vendor_id, phone").in("id", parentIds)
@@ -256,6 +270,7 @@ export async function POST(request: Request) {
     const o = (orders.data || []).filter((x: any) => x.vendor_id === r.id);
     const paidStatuses = ["paid", "processed", "delivered"];
     const par = r.parent_vendor_id ? parentMap.get(r.parent_vendor_id) : null;
+    const tpar = r.team_parent ? parentMap.get(r.team_parent) : null;
     return {
       id: r.id,
       full_name: r.full_name,
@@ -269,6 +284,9 @@ export async function POST(request: Request) {
       blocked_reason: r.blocked_reason || null,
       level: levelOf(r.id, parentOf),
       upline: par ? { name: par.full_name, vendor_id: par.vendor_id, phone: par.phone } : null,
+      team_role: r.team_role || null,
+      team_upline: tpar ? { name: tpar.full_name, vendor_id: tpar.vendor_id, phone: tpar.phone } : null,
+      team_count: teamCount.get(r.id) || 0,
       downline_count: childCount.get(r.id) || 0,
       downline: (kids.data || [])
         .filter((k: any) => k.parent_vendor_id === r.id)
@@ -276,6 +294,7 @@ export async function POST(request: Request) {
         .map((k: any) => ({ name: k.full_name, vendor_id: k.vendor_id })),
       purchase_balance: sum("purchase"),
       profit_balance: sum("profit"),
+      team_balance: sum("team"),
       orders_total: o.length,
       orders_paid: o.filter((x: any) => paidStatuses.includes(x.status)).length,
     };
