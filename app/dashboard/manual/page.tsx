@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import Social, { EMPTY_STATS } from "./social";
+import type { Stats } from "./social";
 
 type Entry = {
   id: string;
@@ -40,7 +42,7 @@ function VideoBlock({ url }: { url: string }) {
       <div className="relative w-full overflow-hidden rounded-xl bg-black" style={{ paddingTop: "56.25%" }}>
         <iframe
           src={"https://www.youtube-nocookie.com/embed/" + yt}
-          title="Manual video"
+          title="MaynTV video"
           className="absolute inset-0 h-full w-full"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowFullScreen
@@ -58,6 +60,7 @@ export default function ManualPage() {
   const [openId, setOpenId] = useState("");
   const [search, setSearch] = useState("");
   const [seenBefore, setSeenBefore] = useState("");
+  const [stats, setStats] = useState<Record<string, Stats>>({});
 
   useEffect(() => {
     (async () => {
@@ -76,6 +79,20 @@ export default function ManualPage() {
         changed: String(x.updated_at || x.created_at || ""),
       }));
       setEntries(list);
+      // Likes, dislikes and comment counts for every section
+      if (list.length) {
+        const res: any = await supabase.rpc("manual_social", { p_ids: list.map((e: Entry) => e.id) });
+        const map: Record<string, Stats> = {};
+        (res && res.data ? res.data : []).forEach((r: any) => {
+          map[String(r.entry_id)] = {
+            likes: Number(r.likes) || 0,
+            dislikes: Number(r.dislikes) || 0,
+            my_vote: Number(r.my_vote) || 0,
+            comments: Number(r.comments) || 0,
+          };
+        });
+        setStats(map);
+      }
       // What was new since the last visit, then remember this visit
       const before = readSeen();
       setSeenBefore(before || new Date(Date.now() - 7 * 86400000).toISOString());
@@ -112,14 +129,18 @@ export default function ManualPage() {
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
       <p className="text-xs uppercase tracking-wide text-ink/50">Mayn Sales Point</p>
-      <h1 className="mt-1 font-display text-2xl text-indigo">Manual</h1>
-      <p className="mt-1 text-sm text-ink/60">How to use the platform. Tap a topic to open it.</p>
+      <h1 className="mt-1 font-display text-3xl font-black text-indigo">
+        Mayn<span className="text-gold">TV</span>
+      </h1>
+      <p className="mt-1 text-sm text-ink/60">
+        Videos and guides on how to use the platform. Tap a topic to open it, then like, dislike or comment.
+      </p>
 
       {entries.length > 3 && (
         <input
           value={search}
           onChange={(e: any) => setSearch(e.target.value)}
-          placeholder="Search the manual"
+          placeholder="Search MaynTV"
           className="mt-5 w-full rounded-xl border border-line bg-white px-4 py-3 text-sm"
         />
       )}
@@ -128,7 +149,7 @@ export default function ManualPage() {
         <p className="mt-6 text-sm text-ink/50">Loading...</p>
       ) : shown.length === 0 ? (
         <div className={card + " mt-6 p-5 text-sm text-ink/60"}>
-          {q ? "Nothing matches your search." : "The manual is coming soon."}
+          {q ? "Nothing matches your search." : "MaynTV is coming soon."}
         </div>
       ) : (
         <div className="mt-6 space-y-3">
@@ -168,6 +189,11 @@ export default function ManualPage() {
                       </div>
                     )}
                     {e.body && <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink/80">{e.body}</p>}
+                    <Social
+                      entryId={e.id}
+                      stats={stats[e.id] || EMPTY_STATS}
+                      onStats={(s: Stats) => setStats((m: Record<string, Stats>) => ({ ...m, [e.id]: s }))}
+                    />
                   </div>
                 )}
               </section>
