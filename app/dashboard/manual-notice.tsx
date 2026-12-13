@@ -72,10 +72,10 @@ export function ManualBanner({ notice }: { notice: ManualNotice }) {
       >
         <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-black uppercase">New</span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs text-white/70">New in the Manual</span>
+          <span className="block text-xs text-white/70">New on MaynTV</span>
           <span className="block truncate font-bold">{m.title}</span>
         </span>
-        <span className="font-bold">Learn &rarr;</span>
+        <span className="font-bold">Watch &rarr;</span>
       </Link>
       <button onClick={notice.close} aria-label="Close" className="rounded-full px-2 py-1 text-lg text-ink/50">
         &times;
