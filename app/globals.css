@@ -232,6 +232,15 @@ body > div > main:not(.msp) {
   animation: msp-sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* Floating MaynTV button: gentle bob to draw the eye */
+@keyframes msp-tv-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.msp-tv-fab {
+  animation: msp-tv-bob 2.6s ease-in-out infinite;
+}
+
 /* Thin red scrollbar on desktop */
 @media (hover: hover) {
   ::-webkit-scrollbar {
