@@ -19,8 +19,8 @@ async function notifyVendors(e: Entry): Promise<string> {
       body: JSON.stringify({
         action: "send",
         audience: "vendors",
-        title: "New in the Manual",
-        body: String(e.title || "A new guide is ready").slice(0, 120) + " - tap to learn it.",
+        title: "New on MaynTV",
+        body: String(e.title || "A new guide is ready").slice(0, 120) + " - tap to watch.",
         url: "/dashboard/manual?open=" + e.id,
       }),
     });
