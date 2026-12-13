@@ -116,13 +116,27 @@ export default function AccountsPage() {
                     {a.phone || "No phone"} {a.email ? " | " + a.email : ""}
                   </p>
                   <p className="text-xs text-ink/60">
-                    {isAdmin ? "Admin" : "Level " + a.level + " vendor"}
-                    {a.upline
-                      ? " | Under: " + (a.upline.name || "Unknown") + " (ID " + a.upline.vendor_id + ")"
-                      : isAdmin
-                      ? ""
-                      : " | Direct from you"}
+                    {isAdmin
+                      ? "Admin"
+                      : a.team_role === "manager"
+                      ? "Team manager | Leader: " +
+                        (a.team_upline ? (a.team_upline.name || "Unknown") + " (ID " + a.team_upline.vendor_id + ")" : "Unknown")
+                      : a.team_role === "seller"
+                      ? "Team seller | Manager: " +
+                        (a.team_upline ? (a.team_upline.name || "Unknown") + " (ID " + a.team_upline.vendor_id + ")" : "Unknown")
+                      : "Level " +
+                        a.level +
+                        " vendor" +
+                        (a.upline
+                          ? " | Under: " + (a.upline.name || "Unknown") + " (ID " + a.upline.vendor_id + ")"
+                          : " | Direct from you")}
                   </p>
+                  {!isAdmin && !a.team_role && a.team_count > 0 && (
+                    <p className="text-xs font-semibold text-gold">Team leader | {a.team_count} manager(s)</p>
+                  )}
+                  {a.team_role === "manager" && (
+                    <p className="text-xs font-semibold text-gold">{a.team_count} seller(s) in their team</p>
+                  )}
                 </div>
                 <span
                   className={
@@ -145,7 +159,7 @@ export default function AccountsPage() {
                 >
                   {open ? "Hide details" : "View details"}
                 </button>
-                {!isAdmin && (
+                {!isAdmin && !a.team_role && (
                   <button
                     onClick={() => setMoveId(moveId === a.id ? "" : a.id)}
                     className="rounded-pill border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink"
@@ -185,6 +199,7 @@ export default function AccountsPage() {
                   <p>Store link name: {a.storefront_slug || "Not set"}</p>
                   <p>Purchase wallet: {money(a.purchase_balance)}</p>
                   <p>Profit wallet: {money(a.profit_balance)}</p>
+                  {Number(a.team_balance) !== 0 && <p>Team wallet: {money(a.team_balance)}</p>}
                   <p>
                     Orders: {a.orders_total} total, {a.orders_paid} paid
                   </p>
