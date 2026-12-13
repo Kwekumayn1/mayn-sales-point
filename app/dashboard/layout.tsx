@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useManualNotice, ManualBanner, MaynTVButton } from "./manual-notice";
+import UssdWidget from "./ussd-widget";
 import LogoutButton from "./logout-button";
 
 type Item = { href: string; label: string };
@@ -315,6 +316,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
         <ManualBanner notice={notice} />
         <MaynTVButton notice={notice} pathname={pathname} />
+        <UssdWidget hidden={!ready || isManager} pathname={pathname} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
