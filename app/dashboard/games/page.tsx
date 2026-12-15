@@ -1,116 +1,219 @@
 "use client";
 
-import { useState } from "react";
-import { isDark, legalMoves, moveEnd } from "@/lib/dame/engine";
-import type { Board as B, Move, Side } from "@/lib/dame/engine";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
-// The 10x10 dame board. Tap one of your pieces, then tap where it should go.
-// Squares you can move to are marked; capturing is compulsory.
-export default function Board({
-  board,
-  side,
-  canMove,
-  lastMove,
-  onMove,
-}: {
-  board: B;
-  side: Side; // the colour shown at the bottom (your colour)
-  canMove: boolean;
-  lastMove?: Move | null;
-  onMove: (m: Move) => void;
-}) {
-  const [sel, setSel] = useState<number | null>(null);
-  const moves = canMove ? legalMoves(board, side) : [];
-  const froms = new Set(moves.map((m) => m.from));
-  const targets = sel === null ? [] : moves.filter((m) => m.from === sel);
-  const targetEnds = new Set(targets.map((m) => moveEnd(m)));
-  const mustCapture = moves.length > 0 && moves[0].captures.length > 0;
+async function api(body: any) {
+  const res = await fetch("/api/games/dame", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || "Something went wrong.");
+  return j;
+}
 
-  const lastFrom = lastMove ? lastMove.from : -1;
-  const lastTo = lastMove ? moveEnd(lastMove) : -1;
-  const lastCaps = new Set(lastMove ? lastMove.captures : []);
+function opp(g: any, me: string) {
+  if (g.white === me) return g.black_name || (g.invited_name ? g.invited_name + " (invited)" : "Waiting for player");
+  return g.white_name || "Waiting for player";
+}
 
-  function tap(i: number) {
-    if (!canMove) return;
-    if (froms.has(i)) {
-      setSel(sel === i ? null : i);
-      return;
-    }
-    if (sel !== null && targetEnds.has(i)) {
-      const m = targets.find((x) => moveEnd(x) === i);
-      setSel(null);
-      if (m) onMove(m);
-      return;
-    }
-    setSel(null);
+export default function GamesLobby() {
+  const router = useRouter();
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [invite, setInvite] = useState("");
+  const [color, setColor] = useState("random");
+
+  async function load() {
+    const res = await fetch("/api/games/dame", { cache: "no-store" });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) setErr(j.error || "Could not load games.");
+    else setData(j);
   }
 
-  // Your colour sits at the bottom
-  const order = Array.from({ length: 100 }, (_, k) => (side === 1 ? k : 99 - k));
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 10000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function create() {
+    setBusy(true);
+    setErr("");
+    try {
+      const j = await api({ action: "create", invite: invite.trim(), color });
+      router.push("/dashboard/games/play?id=" + j.id);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setBusy(false);
+  }
+
+  async function join(id: string) {
+    setBusy(true);
+    setErr("");
+    try {
+      await api({ action: "join", id });
+      router.push("/dashboard/games/play?id=" + id);
+    } catch (e: any) {
+      setErr(e.message);
+      void load();
+    }
+    setBusy(false);
+  }
+
+  async function decline(id: string) {
+    setBusy(true);
+    try {
+      await api({ action: "cancel", id });
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    await load();
+    setBusy(false);
+  }
+
+  const me = data ? data.me : "";
+  const active = data ? data.mine.filter((g: any) => g.status === "active") : [];
+  const waiting = data ? data.mine.filter((g: any) => g.status === "waiting" && g.created_by === me) : [];
+  const done = data ? data.mine.filter((g: any) => g.status === "finished").slice(0, 8) : [];
+  const card = "rounded-2xl border border-line bg-white p-4";
+  const box = "w-full rounded-xl border border-line bg-white p-3 text-sm";
 
   return (
-    <div className="w-full">
-      <div
-        className="grid aspect-square w-full grid-cols-10 overflow-hidden rounded-2xl border-4 shadow-xl"
-        style={{ borderColor: "#3b1d0e" }}
-      >
-        {order.map((i) => {
-          const dark = isDark(i);
-          const v = board[i];
-          const canPick = froms.has(i);
-          const isTarget = targetEnds.has(i);
-          const bg = !dark
-            ? "#f3dfc1"
-            : i === lastFrom || i === lastTo
-              ? "#a0522d"
-              : sel === i
-                ? "#7a3b16"
-                : "#8b5a2b";
-          return (
-            <button
-              key={i}
-              onClick={() => tap(i)}
-              disabled={!dark}
-              className="relative flex items-center justify-center p-[6%]"
-              style={{ background: bg, boxShadow: "none", transform: "none" }}
-              aria-label={"square " + i}
-            >
-              {v !== 0 && (
-                <span
-                  className="flex h-full w-full items-center justify-center rounded-full"
-                  style={{
-                    background:
-                      v > 0
-                        ? "radial-gradient(circle at 35% 30%, #ffffff, #e9e4da 55%, #b9b1a2)"
-                        : "radial-gradient(circle at 35% 30%, #ff5a6a, #c8102e 55%, #6d0010)",
-                    boxShadow:
-                      (sel === i ? "0 0 0 3px #ffd23f, " : canPick ? "0 0 0 2px rgba(255,210,63,0.85), " : "") +
-                      "0 2px 3px rgba(0,0,0,0.45)",
-                  }}
-                >
-                  {Math.abs(v) === 2 && (
-                    <span className="text-[min(3.4vw,18px)] leading-none" style={{ color: v > 0 ? "#b5001a" : "#ffd23f" }}>
-                      {"♛"}
-                    </span>
-                  )}
-                </span>
-              )}
-              {v === 0 && isTarget && (
-                <span className="h-1/3 w-1/3 rounded-full bg-yellow-300 shadow" />
-              )}
-              {lastCaps.has(i) && v === 0 && (
-                <span className="absolute inset-[30%] rounded-full border-2 border-dashed border-yellow-200/70" />
-              )}
-            </button>
-          );
-        })}
+    <main className="mx-auto flex max-w-2xl flex-col gap-4 px-4 py-6">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Games</p>
+        <h1 className="text-3xl font-black">
+          Dame <span className="text-gold">Live</span>
+        </h1>
+        <p className="mt-1 text-sm text-ink/60">10x10 Ghana dame. Play the computer or challenge another vendor live.</p>
+        {data && (
+          <p className="mt-2 text-sm font-semibold">
+            Your record: <span className="text-leaf">{data.stats.wins} won</span> &middot;{" "}
+            <span className="text-red-600">{data.stats.losses} lost</span> &middot; {data.stats.draws} drawn
+          </p>
+        )}
       </div>
-      {canMove && mustCapture && (
-        <p className="mt-2 text-center text-xs font-bold text-gold">You must capture! Pieces that can capture are glowing.</p>
+
+      {err && <p className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{err}</p>}
+
+      {data && data.invites.length > 0 && (
+        <section className={card + " border-2 border-gold"}>
+          <h2 className="font-bold">You have been challenged!</h2>
+          {data.invites.map((g: any) => (
+            <div key={g.id} className="mt-2 flex items-center justify-between gap-2 text-sm">
+              <span>
+                <b>{g.creator_name}</b> wants to play
+              </span>
+              <span className="flex gap-2">
+                <button disabled={busy} onClick={() => void join(g.id)} className="rounded-pill bg-gold px-4 py-1.5 text-xs text-white">
+                  Accept
+                </button>
+                <button disabled={busy} onClick={() => void decline(g.id)} className="rounded-pill px-3 py-1.5 text-xs ring-1 ring-line">
+                  Decline
+                </button>
+              </span>
+            </div>
+          ))}
+        </section>
       )}
-    </div>
+
+      {active.length > 0 && (
+        <section className={card}>
+          <h2 className="font-bold">Your games now</h2>
+          {active.map((g: any) => {
+            const myTurn = (g.white === me ? 1 : -1) === g.turn;
+            return (
+              <Link key={g.id} href={"/dashboard/games/play?id=" + g.id} className="mt-2 flex items-center justify-between rounded-xl bg-paper px-3 py-2 text-sm">
+                <span>vs <b>{opp(g, me)}</b></span>
+                <span className={`rounded-pill px-3 py-1 text-xs font-bold ${myTurn ? "bg-gold text-white" : "bg-white"}`}>
+                  {myTurn ? "Your turn" : "Their turn"}
+                </span>
+              </Link>
+            );
+          })}
+        </section>
+      )}
+
+      <section className="grid gap-3 sm:grid-cols-2">
+        <div className={card}>
+          <h2 className="font-bold">Play the computer</h2>
+          <p className="text-xs text-ink/60">Free practice, any time.</p>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {["easy", "medium", "hard"].map((l) => (
+              <Link key={l} href={"/dashboard/games/computer?level=" + l} className="rounded-pill bg-indigo py-2 text-center text-xs font-bold capitalize text-white">
+                {l}
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className={card}>
+          <h2 className="font-bold">Challenge a vendor</h2>
+          <p className="text-xs text-ink/60">Leave the ID empty to let anyone join.</p>
+          <input className={box + " mt-2"} inputMode="numeric" placeholder="Their vendor ID (optional)" value={invite} onChange={(e: any) => setInvite(e.target.value)} />
+          <select className={box + " mt-2"} value={color} onChange={(e: any) => setColor(e.target.value)}>
+            <option value="random">I play: random colour</option>
+            <option value="white">I play: white (moves first)</option>
+            <option value="black">I play: red</option>
+          </select>
+          <button disabled={busy} onClick={() => void create()} className="mt-2 w-full rounded-pill bg-gold py-2.5 text-sm text-white">
+            {busy ? "..." : "Create free challenge"}
+          </button>
+        </div>
+      </section>
+
+      <section className={card}>
+        <h2 className="font-bold">Open challenges</h2>
+        {!data && <p className="text-sm text-ink/60">Loading...</p>}
+        {data && data.open.length === 0 && <p className="text-sm text-ink/60">No open challenges right now. Create one!</p>}
+        {data &&
+          data.open.map((g: any) => (
+            <div key={g.id} className="mt-2 flex items-center justify-between gap-2 text-sm">
+              <span>
+                <b>{g.creator_name}</b> <span className="text-xs text-ink/50">plays {g.white ? "white" : "red"}</span>
+              </span>
+              <button disabled={busy} onClick={() => void join(g.id)} className="rounded-pill bg-gold px-4 py-1.5 text-xs text-white">
+                Join
+              </button>
+            </div>
+          ))}
+        {waiting.length > 0 && (
+          <div className="mt-3 border-t border-line pt-2">
+            <p className="text-xs font-bold text-ink/60">Your waiting challenges</p>
+            {waiting.map((g: any) => (
+              <Link key={g.id} href={"/dashboard/games/play?id=" + g.id} className="mt-1 block text-sm text-indigo underline">
+                Game {g.code} {g.invited_name ? "(for " + g.invited_name + ")" : "(open)"}
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {done.length > 0 && (
+        <section className={card}>
+          <h2 className="font-bold">Recent results</h2>
+          {done.map((g: any) => {
+            const mine = g.white === me ? "white" : "black";
+            const r = g.winner === "draw" ? "Draw" : g.winner === mine ? "Won" : "Lost";
+            return (
+              <div key={g.id} className="mt-1 flex justify-between text-sm">
+                <span>vs {opp(g, me)}</span>
+                <span className={r === "Won" ? "font-bold text-leaf" : r === "Lost" ? "text-red-600" : ""}>{r}</span>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      <p className="text-center text-xs text-ink/50">Tournaments are coming next.</p>
+    </main>
   );
 }
 
 // END OF FILE
-    
