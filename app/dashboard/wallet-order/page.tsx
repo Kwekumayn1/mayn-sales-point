@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { sortVariants } from "./sort-helper";
+import { isPhoneField, ghanaLocal, phoneProblem, cleanPhoneTyping } from "@/lib/phone";
 
 // Set to true if your order list / export shows field names better when
 // stored by label instead of by field id.
@@ -133,17 +134,28 @@ export default function WalletOrderPage() {
       setFormError("Choose an option first.");
       return;
     }
+    // Phone numbers must be exactly 10 digits (0XXXXXXXXX) before paying
+    const sendValues: Record<string, string> = { ...values };
     for (const f of openFields) {
-      if (f.is_required && !(values[f.id] || "").trim()) {
+      const v = (values[f.id] || "").trim();
+      if (f.is_required && !v) {
         setFormError(f.label + " is required.");
         return;
+      }
+      if (v && isPhoneField(f.label, f.field_type)) {
+        const local = ghanaLocal(v);
+        if (!local) {
+          setFormError(f.label + ": " + phoneProblem(v));
+          return;
+        }
+        sendValues[f.id] = local;
       }
     }
     setBusy(true);
     const { data, error: err } = await supabase.rpc("vendor_place_wallet_order_v2", {
       p_product_id: open.id,
       p_variant_id: openVariants.length ? variantId : null,
-      p_custom_field_values: values,
+      p_custom_field_values: sendValues,
       p_use_labels: STORE_BY_LABEL,
     });
     setBusy(false);
@@ -173,7 +185,8 @@ export default function WalletOrderPage() {
       "Amount: " + money(row?.unit_price ?? cost ?? 0),
     ];
     for (const f of openFields) {
-      const v = (values[f.id] || "").trim();
+      const raw = (values[f.id] || "").trim();
+      const v = isPhoneField(f.label, f.field_type) ? ghanaLocal(raw) || raw : raw;
       if (v) lines.push(f.label + ": " + v);
     }
     lines.push("Time: " + new Date().toLocaleString("en-GB", { timeZone: "Africa/Accra" }));
@@ -283,26 +296,48 @@ export default function WalletOrderPage() {
                   </select>
                 )}
 
-                {openFields.map((f) => (
-                  <label key={f.id} className="mt-3 block text-sm">
-                    <span className="text-ink/70">
-                      {f.label}
-                      {f.is_required && <span className="text-red-600"> *</span>}
-                    </span>
-                    <input
-                      value={values[f.id] || ""}
-                      onChange={(e) => setValues({ ...values, [f.id]: e.target.value })}
-                      inputMode={inputModeFor(f.field_type)}
-                      className="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
-                    />
-                  </label>
-                ))}
+                {openFields.map((f) => {
+                  const phone = isPhoneField(f.label, f.field_type);
+                  const val = values[f.id] || "";
+                  const bad = phone && val.trim() !== "" && !ghanaLocal(val);
+                  return (
+                    <label key={f.id} className="mt-3 block text-sm">
+                      <span className="text-ink/70">
+                        {f.label}
+                        {f.is_required && <span className="text-red-600"> *</span>}
+                      </span>
+                      <input
+                        value={val}
+                        onChange={(e) =>
+                          setValues({ ...values, [f.id]: phone ? cleanPhoneTyping(e.target.value) : e.target.value })
+                        }
+                        inputMode={phone ? "tel" : inputModeFor(f.field_type)}
+                        placeholder={phone ? "e.g. 0241234567" : undefined}
+                        className={
+                          "mt-1 w-full rounded-xl border bg-white px-3 py-2 " +
+                          (phone ? "text-lg font-bold tracking-wider " : "text-sm ") +
+                          (bad ? "border-2 border-red-600 bg-red-50" : phone && ghanaLocal(val) ? "border-2 border-leaf" : "border-line")
+                        }
+                      />
+                      {bad && <span className="mt-1 block text-xs font-bold text-red-700">&#9888; {phoneProblem(val)}</span>}
+                      {phone && ghanaLocal(val) && (
+                        <span className="mt-1 block text-xs font-bold text-leaf">&#10003; Will be sent to {ghanaLocal(val)}</span>
+                      )}
+                    </label>
+                  );
+                })}
 
                 {formError && <p className="mt-3 text-sm text-red-600">{formError}</p>}
 
                 <button
                   onClick={buy}
-                  disabled={busy}
+                  disabled={
+                    busy ||
+                    openFields.some((f) => {
+                      const v = (values[f.id] || "").trim();
+                      return isPhoneField(f.label, f.field_type) && (v !== "" || f.is_required) && !ghanaLocal(v);
+                    })
+                  }
                   className="mt-4 w-full rounded-pill bg-gold py-3 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {busy ? "Processing..." : "Buy with wallet" + (cost !== null ? " - " + money(cost) : "")}
