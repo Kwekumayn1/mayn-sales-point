@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Board from "../board";
+import { playSound } from "../sounds";
 import { applyMove, countPieces, nextQuiet, resultFor, startBoard } from "@/lib/dame/engine";
 import type { Board as B, Move, Result, Side } from "@/lib/dame/engine";
 import { computerMove } from "@/lib/dame/ai";
@@ -51,6 +52,7 @@ export default function ComputerGame() {
   function restart(side: Side) {
     setMySide(side);
     setS(fresh());
+    playSound("start");
   }
 
   function undo() {
@@ -115,6 +117,7 @@ export default function ComputerGame() {
         canMove={!s.result && s.turn === mySide && !thinking}
         lastMove={s.last}
         onMove={(m) => setS((cur: State) => play(cur, m))}
+        outcome={s.result ? (s.result === "draw" ? "draw" : youWon ? "win" : "lose") : null}
       />
 
       <div className="grid grid-cols-3 gap-2">
