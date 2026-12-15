@@ -27,6 +27,7 @@ import {
   isVerifiedPayer,
   markVerifiedPayer,
 } from "@/lib/ussd/pay";
+import { ghanaLocal, phoneProblem } from "@/lib/phone";
 import type { PendingPay } from "@/lib/ussd/pay";
 import { checkerStart, checkerStep } from "@/lib/ussd/checker";
 
@@ -330,8 +331,10 @@ export async function advance(
 
   if (state === "other") {
     if (input === "0") return show("recipient", RECIPIENT_TEXT, data);
-    const phone = localPhone(input);
-    if (!phone) return invalid("Invalid number.");
+    // Same rule as the website: exactly 10 digits, 0XXXXXXXXX (02/05).
+    // A wrong number keeps the customer on this screen to type it again.
+    const phone = ghanaLocal(input);
+    if (!phone) return invalid("Wrong number: " + phoneProblem(input));
     const fee = (await getFeeSettings(admin)).orderFee;
     return confirmStep(show, data, phone, fee);
   }
