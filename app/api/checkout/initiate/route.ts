@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
 import { getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { isPhoneField, ghanaLocal, phoneProblem } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Missing required fields." }, { status: 400 });
     }
 
+    // Phone numbers (Beneficiary etc.) must be exactly 10 digits: 0XXXXXXXXX.
+    // Checked here too, so a wrong number can never reach payment.
+    const values: Record<string, any> = { ...(customFieldValues || {}) };
+    for (const k of Object.keys(values)) {
+      const v = String(values[k] ?? "").trim();
+      if (!v || !isPhoneField(k)) continue;
+      const local = ghanaLocal(v);
+      if (!local) {
+        return NextResponse.json({ error: k + ": " + phoneProblem(v) }, { status: 400 });
+      }
+      values[k] = local;
+    }
+
     const supabase = createClient();
 
     // Price is recalculated here, server-side, from vendor_prices or
@@ -30,12 +44,12 @@ export async function POST(request: Request) {
       ? await supabase.rpc("create_variant_order", {
           p_vendor_id: vendorId,
           p_variant_id: variantId,
-          p_custom_field_values: customFieldValues || {},
+          p_custom_field_values: values,
         })
       : await supabase.rpc("create_order", {
           p_vendor_id: vendorId,
           p_product_id: productId,
-          p_custom_field_values: customFieldValues || {},
+          p_custom_field_values: values,
         });
 
     if (error) {
