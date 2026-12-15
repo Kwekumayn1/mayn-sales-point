@@ -23,6 +23,9 @@ import {
   setOtpPending,
   schedulePrompt,
   mtnPromptNow,
+  promptComingText,
+  isVerifiedPayer,
+  markVerifiedPayer,
 } from "@/lib/ussd/pay";
 import type { PendingPay } from "@/lib/ussd/pay";
 import { checkerStart, checkerStep } from "@/lib/ussd/checker";
@@ -139,9 +142,15 @@ async function placeOrder(
     return await mtnPromptNow(admin, data, pending, sessionId);
   }
 
-  // Telecel and AT: the prompt follows in a few seconds. This screen has a
-  // Reply box, so a customer who gets a code can type it straight in.
+  // Telecel and AT: the prompt follows in a few seconds.
   schedulePrompt(admin, { orderNumber, amount: total, payer, channel, sessionId });
+
+  // Number already verified (one-time OTP): no code, close the screen now
+  if (await isVerifiedPayer(admin, payer)) {
+    return { message: promptComingText(orderNumber, total), end: true, state: "done", data };
+  }
+
+  // First time: this screen has a Reply box, so the code can be typed straight in
   return {
     message: WAIT_TEXT,
     end: false,
@@ -361,6 +370,9 @@ export async function advance(
       sessionid: sessionId,
       stopAfterVerify: !isMtn,
     });
+    if (r.kind === "verified" || r.kind === "sent") {
+      await markVerifiedPayer(admin, String(pending.payer), true);
+    }
     if (r.kind === "verified") {
       await setOtpPending(admin, orderNumber, false);
       schedulePrompt(admin, {
