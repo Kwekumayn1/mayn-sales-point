@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { justiceBalance } from "@/lib/suppliers/justice";
 import { xpresBalance } from "@/lib/suppliers/xpres";
 import { dispatchOrder, sweepPaid, syncOne, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+import { alertVendor, vendorAlertsOn, setVendorAlerts } from "@/lib/sms/order-alerts";
 
 export const maxDuration = 60;
 
@@ -77,6 +78,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ on: value === "on" });
   }
 
+  // Vendor SMS alerts (delivered / queued) on or off
+  if (action === "alerts_get") {
+    return NextResponse.json({ on: await vendorAlertsOn(admin) });
+  }
+
+  if (action === "alerts_set") {
+    const err = await setVendorAlerts(admin, !!body.on);
+    if (err) return NextResponse.json({ error: err }, { status: 500 });
+    return NextResponse.json({ on: !!body.on });
+  }
+
   if (action === "sweep") {
     const r = await sweepPaid(10);
     return NextResponse.json(r);
@@ -127,13 +139,16 @@ export async function POST(request: Request) {
   // Manual decisions for orders stuck in "review" or "failed".
   if (action === "mark_delivered") {
     const id = String(body.id || "");
-    const { error } = await admin
+    const { data: changed, error } = await admin
       .from("orders")
       .update({ supplier_status: "completed", status: "delivered", supplier_message: "Marked delivered by admin" })
       .eq("id", id)
-      .in("supplier_status", ["review", "failed"]);
+      .in("supplier_status", ["review", "failed"])
+      .select("id");
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ ok: true });
+    let sms = "";
+    if (changed && changed.length > 0) sms = await alertVendor(id, "delivered");
+    return NextResponse.json({ ok: true, vendor_sms: sms });
   }
 
   if (action === "mark_not_sent") {
