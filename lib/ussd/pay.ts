@@ -59,6 +59,48 @@ export function promptSentText(orderNumber: string, amount: number): string {
   );
 }
 
+// Telecel and AT, number already verified with Moolre (one-time OTP):
+// no code is needed, so the screen closes and the prompt follows.
+export function promptComingText(orderNumber: string, amount: number): string {
+  return (
+    "Order " +
+    orderNumber.slice(-6) +
+    ": GHS " +
+    amount.toFixed(2) +
+    "\nYour MoMo prompt comes in a few secs. Approve it to pay.\nIf you get a Moolre sms code instead, redial " +
+    BASE_CODE +
+    " to enter it."
+  );
+}
+
+// ---------------------------------------------------------------
+// One-time OTP: Moolre asks each number for a code only once.
+// We remember numbers Moolre has accepted, so they skip the code screen.
+// ---------------------------------------------------------------
+export async function isVerifiedPayer(admin: any, payer: string): Promise<boolean> {
+  try {
+    const { data } = await admin.from("moolre_verified_payers").select("phone").eq("phone", payer).maybeSingle();
+    return !!data;
+  } catch {
+    return false;
+  }
+}
+
+export async function markVerifiedPayer(admin: any, payer: string, verified: boolean) {
+  try {
+    if (verified) {
+      await admin
+        .from("moolre_verified_payers")
+        .upsert({ phone: payer, verified_at: new Date().toISOString() }, { onConflict: "phone" });
+    } else {
+      // Moolre asked for a code again: show the code screen next time
+      await admin.from("moolre_verified_payers").delete().eq("phone", payer);
+    }
+  } catch {
+    // tracking only, never blocks the customer
+  }
+}
+
 export function otpResumeText(orderNumber: string): string {
   return "Enter OTP code for order " + orderNumber.slice(-6) + ":\n0 Cancel order";
 }
@@ -122,11 +164,13 @@ export function schedulePrompt(admin: any, job: PromptJob) {
     });
     if (r.kind === "sent") {
       await setOtpPending(admin, job.orderNumber, false);
+      await markVerifiedPayer(admin, job.payer, true);
       return;
     }
     if (r.kind === "otp") {
       // Moolre texts a code; the customer types it or redials and chooses 1
       await setOtpPending(admin, job.orderNumber, true);
+      await markVerifiedPayer(admin, job.payer, false);
       return;
     }
     if (r.kind === "uncertain" || r.kind === "verified") return;
@@ -168,11 +212,13 @@ export async function mtnPromptNow(
     sessionid: sessionId,
   });
   if (r.kind === "sent" || r.kind === "uncertain" || r.kind === "verified") {
+    if (r.kind === "sent") await markVerifiedPayer(admin, p.payer, true);
     return done(mtnApproveText(p.orderNumber, p.amount));
   }
   if (r.kind === "otp") {
     // Remember it, so the customer can leave, copy the code and redial
     await setOtpPending(admin, p.orderNumber, true);
+    await markVerifiedPayer(admin, p.payer, false);
     return {
       message: OTP_TEXT,
       end: false,
