@@ -182,6 +182,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   const notice = useManualNotice(ready, pathname);
+  // Dame pages: no floating buttons over the board
+  const gameScreen = pathname.startsWith("/dashboard/games");
   const manualNew = notice.item;
 
   function renderItems(list: Item[]) {
@@ -317,14 +319,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Link>
         )}
         <ManualBanner notice={notice} />
-        <MaynTVButton notice={notice} pathname={pathname} />
-        <UssdWidget hidden={!ready || isManager} pathname={pathname} />
+        {!gameScreen && <MaynTVButton notice={notice} pathname={pathname} />}
+        <UssdWidget hidden={!ready || isManager || gameScreen} pathname={pathname} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
       </div>
 
-      {waLink && (
+      {waLink && !gameScreen && (
         <a
           href={waLink}
           target="_blank"
