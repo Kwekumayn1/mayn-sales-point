@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isPhoneField, ghanaLocal, phoneProblem, cleanPhoneTyping } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/client";
 
 export default function CheckoutPage() {
@@ -140,10 +141,21 @@ export default function CheckoutPage() {
     if (!vendorId || (!productId && !variantId)) return;
     setError(null);
 
+    // Phone numbers must be exactly 10 digits (0XXXXXXXXX) before payment
+    const sendValues: Record<string, string> = { ...fieldValues };
     for (const f of customFields) {
-      if (f.is_required && !fieldValues[f.label]?.trim()) {
+      const v = String(fieldValues[f.label] ?? "").trim();
+      if (f.is_required && !v) {
         setError(`Please fill in "${f.label}".`);
         return;
+      }
+      if (v && isPhoneField(f.label, f.field_type)) {
+        const local = ghanaLocal(v);
+        if (!local) {
+          setError(f.label + ": " + phoneProblem(v));
+          return;
+        }
+        sendValues[f.label] = local;
       }
     }
 
@@ -160,7 +172,7 @@ export default function CheckoutPage() {
           vendorId,
           productId,
           variantId,
-          customFieldValues: fieldValues,
+          customFieldValues: sendValues,
         }),
         signal: controller.signal,
       });
@@ -207,12 +219,16 @@ export default function CheckoutPage() {
 
   const total = displayPrice !== null ? Math.round((displayPrice + fee) * 100) / 100 : null;
   // Fields asking for a phone number (e.g. Beneficiary) get the big number box
-  const isPhone = (f: any) =>
-    f.field_type === "tel" || /(number|phone|beneficiary|recipient|msisdn|contact|mobile)/i.test(String(f.label || ""));
+  const isPhone = (f: any) => isPhoneField(f.label, f.field_type);
   const pretty = (v: string) => {
-    const d = String(v || "").replace(/\D/g, "");
+    const d = ghanaLocal(v) || "";
     return d.length === 10 ? d.slice(0, 3) + " " + d.slice(3, 6) + " " + d.slice(6) : d;
   };
+  // Payment stays blocked while any phone number is wrong
+  const phoneBlocked = customFields.some((f) => {
+    const v = String(fieldValues[f.label] ?? "").trim();
+    return isPhone(f) && (v !== "" || f.is_required) && !ghanaLocal(v);
+  });
 
   return (
     <main className="mx-auto max-w-md px-4 pb-16 pt-6">
@@ -272,14 +288,24 @@ export default function CheckoutPage() {
                   autoComplete={phone ? "tel" : undefined}
                   placeholder={phone ? "e.g. 0241234567" : "Type here"}
                   value={val}
-                  onChange={(e) => setFieldValues((prev) => ({ ...prev, [f.label]: e.target.value }))}
+                  onChange={(e) => {
+                    const next = phone ? cleanPhoneTyping(e.target.value) : e.target.value;
+                    setFieldValues((prev) => ({ ...prev, [f.label]: next }));
+                  }}
                   className={
                     phone
-                      ? "mt-2 w-full rounded-2xl border-2 border-ink bg-white px-4 py-4 text-2xl font-extrabold tracking-wider text-ink placeholder:text-base placeholder:font-semibold placeholder:tracking-normal placeholder:text-ink/40"
+                      ? "mt-2 w-full rounded-2xl border-2 " +
+                        (val.trim() && !ghanaLocal(val) ? "border-red-600 bg-red-50" : ghanaLocal(val) ? "border-leaf bg-white" : "border-ink bg-white") +
+                        " px-4 py-4 text-2xl font-extrabold tracking-wider text-ink placeholder:text-base placeholder:font-semibold placeholder:tracking-normal placeholder:text-ink/40"
                       : "mt-2 w-full rounded-2xl border-2 border-ink/70 bg-white px-4 py-3 text-base font-bold text-ink placeholder:font-normal placeholder:text-ink/40"
                   }
                 />
-                {phone && val.replace(/\D/g, "").length >= 9 && (
+                {phone && val.trim() !== "" && !ghanaLocal(val) && (
+                  <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+                    &#9888; {phoneProblem(val)}
+                  </p>
+                )}
+                {phone && ghanaLocal(val) && (
                   <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm font-bold text-ink">
                     Data will be sent to: <span className="text-lg tracking-wider text-gold">{pretty(val)}</span>
                   </p>
@@ -297,11 +323,13 @@ export default function CheckoutPage() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || phoneBlocked}
             className="w-full rounded-pill bg-gold py-4 text-lg font-extrabold text-white disabled:opacity-60"
           >
             {submitting
               ? "Redirecting to payment\u2026"
+              : phoneBlocked
+              ? "Enter a correct 10-digit number"
               : total !== null && fee > 0
               ? "Pay GH\u20B5" + total.toFixed(2) + " with Mobile Money"
               : "Pay with Mobile Money"}
