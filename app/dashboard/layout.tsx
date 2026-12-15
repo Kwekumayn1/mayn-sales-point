@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useManualNotice, ManualBanner, MaynTVButton } from "./manual-notice";
 import UssdWidget from "./ussd-widget";
 import LogoutButton from "./logout-button";
+import { NavIcon, WalletChip, useWalletBalance } from "./nav-icons";
 
 type Item = { href: string; label: string };
 
@@ -185,6 +186,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // Dame pages: no floating buttons over the board
   const gameScreen = pathname.startsWith("/dashboard/games");
   const manualNew = notice.item;
+  // Money for selling (purchase wallet), shown at the top
+  const walletBal = useWalletBalance(ready && !isManager, pathname);
 
   function renderItems(list: Item[]) {
     return list.map((it) => {
@@ -193,11 +196,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <Link
           key={it.href}
           href={it.href}
-          className={`msp-nav flex items-center justify-between rounded-xl px-4 py-3 text-sm ${
+          className={`msp-nav flex items-center justify-between rounded-xl px-3 py-2 text-sm ${
             isActive(it.href) ? "msp-nav-active font-bold text-white" : "font-semibold text-ink hover:bg-paper"
           }`}
         >
-          <span>{it.label}</span>
+          <span className="flex min-w-0 items-center">
+            <NavIcon href={it.href} active={isActive(it.href)} />
+            <span className="truncate">{it.label}</span>
+          </span>
           {it.href === "/dashboard/manual" && manualNew && (
             <span className="ml-2 animate-pulse rounded-full bg-gold px-2 py-0.5 text-[10px] font-black uppercase text-white">
               New
@@ -223,12 +229,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {manualNew && <span className="absolute -right-1 -top-1 h-3 w-3 animate-pulse rounded-full bg-gold ring-2 ring-white" />}
         </button>
         <span className="msp-badge">M</span>
-        <span className="text-base font-extrabold tracking-tight">Mayn Sales Point</span>
-        {isAdmin && pendingTopups + pendingPayouts > 0 && (
-          <span className="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold">
-            {pendingTopups + pendingPayouts}
-          </span>
-        )}
+        <span className="min-w-0 truncate text-base font-extrabold tracking-tight">Mayn Sales Point</span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <WalletChip balance={walletBal} />
+          {isAdmin && pendingTopups + pendingPayouts > 0 && (
+            <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold">{pendingTopups + pendingPayouts}</span>
+          )}
+        </div>
       </header>
 
       {open && (
@@ -249,6 +256,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <div className="min-w-0">
               <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-300">Mayn Sales Point</div>
               <div className="mt-0.5 truncate text-lg font-extrabold">{name || "Welcome"}</div>
+              <WalletChip balance={walletBal} big />
             </div>
           </div>
           <button
