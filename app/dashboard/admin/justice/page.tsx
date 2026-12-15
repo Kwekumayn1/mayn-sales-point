@@ -51,6 +51,7 @@ export default function JusticePage() {
   const [balance, setBalance] = useState<string>("...");
   const [xBalance, setXBalance] = useState<string>("...");
   const [autoOn, setAutoOn] = useState(false);
+  const [alertsOn, setAlertsOn] = useState(false);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
 
@@ -75,6 +76,8 @@ export default function JusticePage() {
     (async () => {
       const r = await api({ action: "setting_get" });
       setAutoOn(!!r.on);
+      const a = await api({ action: "alerts_get" });
+      setAlertsOn(!!a.on);
     })();
   }, []);
 
@@ -97,6 +100,17 @@ export default function JusticePage() {
     else setAutoOn(!!r.on);
   }
 
+  async function toggleAlerts() {
+    const next = !alertsOn;
+    const ask = next
+      ? "Turn ON vendor SMS alerts? Each vendor gets one SMS when a sale is delivered, and one when an MTN order is queued. Each SMS uses your SMS balance."
+      : "Turn OFF vendor SMS alerts? Vendors will stop getting delivered and queued SMS.";
+    if (!window.confirm(ask)) return;
+    const r = await api({ action: "alerts_set", on: next });
+    if (r.error) setMsg("Error: " + r.error);
+    else setAlertsOn(!!r.on);
+  }
+
   const btn = "rounded-pill border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50";
   const btnMain = "rounded-pill bg-indigo px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 
@@ -107,7 +121,7 @@ export default function JusticePage() {
         MTN data goes to Justice Data Shop. ATishare data goes to XpresPortal.
       </p>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl border border-line bg-white p-4">
           <p className="text-xs text-ink/50">Justice balance (MTN)</p>
           <p className="mt-1 text-xl font-semibold text-ink">{balance}</p>
@@ -126,6 +140,15 @@ export default function JusticePage() {
           </p>
           <button className={btn + " mt-2"} onClick={toggleAuto}>
             {autoOn ? "Turn off" : "Turn on"}
+          </button>
+        </div>
+        <div className="rounded-2xl border border-line bg-white p-4">
+          <p className="text-xs text-ink/50">Vendor SMS alerts (delivered / queued)</p>
+          <p className={"mt-1 text-xl font-semibold " + (alertsOn ? "text-leaf" : "text-red-600")}>
+            {alertsOn ? "ON" : "OFF"}
+          </p>
+          <button className={btn + " mt-2"} onClick={toggleAlerts}>
+            {alertsOn ? "Turn off" : "Turn on"}
           </button>
         </div>
       </div>
