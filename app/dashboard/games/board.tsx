@@ -1,8 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isDark, legalMoves, moveEnd } from "@/lib/dame/engine";
 import type { Board as B, Move, Side } from "@/lib/dame/engine";
+import { playSound, unlockSound, SoundToggle } from "./sounds";
+
+export type Outcome = "win" | "lose" | "draw" | null;
+
+// Which sound a change on the board deserves (any player's move)
+function soundFor(prev: B, next: B): "move" | "capture" | "crown" | "" {
+  let before = 0;
+  let after = 0;
+  let kingsBefore = 0;
+  let kingsAfter = 0;
+  let changed = false;
+  for (let i = 0; i < 100; i++) {
+    if (prev[i] !== next[i]) changed = true;
+    if (prev[i] !== 0) before++;
+    if (next[i] !== 0) after++;
+    if (Math.abs(prev[i]) === 2) kingsBefore++;
+    if (Math.abs(next[i]) === 2) kingsAfter++;
+  }
+  if (!changed) return "";
+  if (kingsAfter > kingsBefore) return "crown";
+  if (after < before) return "capture";
+  return "move";
+}
 
 // The 10x10 dame board. Tap one of your pieces, then tap where it should go.
 // Squares you can move to are marked; capturing is compulsory.
@@ -12,14 +35,36 @@ export default function Board({
   canMove,
   lastMove,
   onMove,
+  outcome,
 }: {
   board: B;
   side: Side; // the colour shown at the bottom (your colour)
   canMove: boolean;
   lastMove?: Move | null;
   onMove: (m: Move) => void;
+  outcome?: Outcome; // set when the game ends, for the win / lose / draw sound
 }) {
   const [sel, setSel] = useState<number | null>(null);
+
+  // Sounds for every move on the board (yours, the opponent's, the computer's)
+  const prevBoard = useRef<B>(board);
+  useEffect(() => {
+    const kind = soundFor(prevBoard.current, board);
+    prevBoard.current = board;
+    if (kind) playSound(kind);
+  }, [board]);
+
+  // Sound when the game ends (not when opening a game that already ended)
+  const prevOutcome = useRef<Outcome>(outcome || null);
+  useEffect(() => {
+    const o = outcome || null;
+    if (o && o !== prevOutcome.current) {
+      const t = setTimeout(() => playSound(o), 350);
+      prevOutcome.current = o;
+      return () => clearTimeout(t);
+    }
+    prevOutcome.current = o;
+  }, [outcome]);
   const moves = canMove ? legalMoves(board, side) : [];
   const froms = new Set(moves.map((m) => m.from));
   const targets = sel === null ? [] : moves.filter((m) => m.from === sel);
@@ -31,8 +76,10 @@ export default function Board({
   const lastCaps = new Set(lastMove ? lastMove.captures : []);
 
   function tap(i: number) {
+    unlockSound();
     if (!canMove) return;
     if (froms.has(i)) {
+      if (sel !== i) playSound("select");
       setSel(sel === i ? null : i);
       return;
     }
@@ -42,6 +89,8 @@ export default function Board({
       if (m) onMove(m);
       return;
     }
+    // A piece that cannot move (e.g. another piece must capture)
+    if (board[i] !== 0 && Math.sign(board[i]) === side) playSound("error");
     setSel(null);
   }
 
@@ -108,6 +157,9 @@ export default function Board({
       {canMove && mustCapture && (
         <p className="mt-2 text-center text-xs font-bold text-gold">You must capture! Pieces that can capture are glowing.</p>
       )}
+      <div className="mt-2 flex justify-center">
+        <SoundToggle />
+      </div>
     </div>
   );
 }
