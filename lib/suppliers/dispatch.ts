@@ -9,6 +9,7 @@ import {
   beneficiaryOf,
 } from "@/lib/suppliers/justice";
 import { xpresPlaceOrder, xpresGetOrder, mapXpresStatus } from "@/lib/suppliers/xpres";
+import { alertVendor } from "@/lib/sms/order-alerts";
 
 // Which supplier handles an order:
 //   MTN data        -> Justice Data Shop ("justice"), network MTN
@@ -182,11 +183,15 @@ export async function syncOne(order: any) {
     mapped = mapStatus(got.status);
   }
 
+  // What the order said before this check, so vendor SMS alerts go out only on a real change
+  const { data: before } = await admin.from("orders").select("status").eq("id", order.id).maybeSingle();
+
   if (mapped === "completed") {
     await admin
       .from("orders")
       .update({ supplier_status: "completed", supplier_message: got.status, status: "delivered" })
       .eq("id", order.id);
+    if (before && before.status !== "delivered") await alertVendor(order.id, "delivered");
   } else if (mapped === "failed") {
     await admin
       .from("orders")
@@ -194,6 +199,8 @@ export async function syncOne(order: any) {
       .eq("id", order.id);
   } else {
     await admin.from("orders").update({ supplier_message: got.status }).eq("id", order.id);
+    // Justice "QUEUED": MTN is verifying a number new to MTN UP2U
+    if (String(got.status || "").toUpperCase().indexOf("QUEUE") !== -1) await alertVendor(order.id, "queued");
   }
   return { ok: true, note: got.status, mapped };
 }
