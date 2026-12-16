@@ -267,7 +267,9 @@ export async function payswitchStatus(id: string): Promise<SwitchStatus> {
   const code = String(j.code || "");
   const status = String(j.status || "").toLowerCase();
   const paid = code === "000" || status === "approved" || status === "successful" || status === "success";
-  const pending = code === "111" || code === "107" || /pending|processing/.test(status) || code === "";
+  // "Transaction not found" = customer has not finished paying yet: keep waiting
+  const pending =
+    code === "111" || code === "107" || /pending|processing/.test(status) || code === "" || /not\s*found/i.test(String(j.reason || "") + " " + status);
   const d = String(j.subscriber_number || "").replace(/\D/g, "");
   const payer = d.indexOf("233") === 0 && d.length === 12 ? "0" + d.slice(3) : d.length === 10 && d.charAt(0) === "0" ? d : "";
   return {
