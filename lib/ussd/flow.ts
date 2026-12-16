@@ -28,6 +28,7 @@ import {
   markVerifiedPayer,
 } from "@/lib/ussd/pay";
 import { ghanaLocal, phoneProblem } from "@/lib/phone";
+import { activeProvider } from "@/lib/payments/payswitch";
 import type { PendingPay } from "@/lib/ussd/pay";
 import { checkerStart, checkerStep } from "@/lib/ussd/checker";
 
@@ -145,6 +146,13 @@ async function placeOrder(
 
   // Telecel and AT: the prompt follows in a few seconds.
   schedulePrompt(admin, { orderNumber, amount: total, payer, channel, sessionId });
+
+  // PaySwitch has no code step: close the screen now
+  if ((await activeProvider()) === "payswitch") {
+    const text =
+      "Order " + orderNumber.slice(-6) + ": GHS " + total.toFixed(2) + "\nYour MoMo prompt comes in a few secs. Approve it to pay.";
+    return { message: text, end: true, state: "done", data };
+  }
 
   // Number already verified (one-time OTP): no code, close the screen now
   if (await isVerifiedPayer(admin, payer)) {
