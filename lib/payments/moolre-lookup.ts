@@ -2,9 +2,55 @@
 // "Check payments" tool. Uses the same environment settings as
 // lib/payments/moolre.ts. It never changes anything by itself.
 
+// PaySwitch: payments started on PaySwitch are looked up there instead.
+import { transactionsFor, payswitchStatus, setTransactionStatus } from "@/lib/payments/payswitch";
+
 const SUCCESS_WORDS = ["success", "successful", "1", "paid"];
 
-export async function lookupMoolre(reference: string) {
+async function lookupPayswitch(txs: any[]) {
+  let last: any = null;
+  for (const t of txs) {
+    const id = String(t.transaction_id);
+    const st = await payswitchStatus(id);
+    if (st.paid) {
+      await setTransactionStatus(id, "approved", st.payer);
+      return {
+        ok: true,
+        found: true,
+        provider: "PaySwitch",
+        code: st.code,
+        message: st.reason,
+        txstatus: "success",
+        amount: st.amount || String(t.amount),
+        payer: st.payer || String(t.payer || ""),
+        thirdpartyref: id,
+        ts: "",
+      };
+    }
+    if (st.final && st.ok) await setTransactionStatus(id, "failed");
+    last = { st, id };
+  }
+  if (!last || !last.st.ok) {
+    return { ok: false, provider: "PaySwitch", error: (last && last.st.error) || "Could not reach PaySwitch." };
+  }
+  return {
+    ok: true,
+    found: true,
+    provider: "PaySwitch",
+    code: last.st.code,
+    message: last.st.reason,
+    txstatus: last.st.status || "pending",
+    amount: last.st.amount,
+    payer: last.st.payer,
+    thirdpartyref: last.id,
+    ts: "",
+  };
+}
+
+export async function lookupMoolre(reference: string): Promise<any> {
+  const txs = await transactionsFor(reference);
+  if (txs.length > 0) return await lookupPayswitch(txs);
+
   const production = process.env.MOOLRE_PRODUCTION === "true";
   const url = production
     ? "https://api.moolre.com/open/transact/status"
@@ -65,29 +111,32 @@ export async function lookupMoolre(reference: string) {
 
 // Turns Moolre's answer plus our order price into a plain verdict.
 export function judge(look: any, unitPrice: any) {
+  const who = (look && look.provider) || "Moolre";
   if (!look || !look.ok) {
     return { code: "error", text: (look && look.error) || "The check failed." };
   }
   if (!look.found) {
     return {
       code: "not_found",
-      text: "Moolre has no record of a payment under this order number." + (look.message ? " (" + look.message + ")" : ""),
+      text: who + " has no record of a payment under this order number." + (look.message ? " (" + look.message + ")" : ""),
     };
   }
   if (SUCCESS_WORDS.indexOf(look.txstatus) < 0) {
     return {
       code: "not_paid",
-      text: "Moolre does not show this payment as successful (its status: " + look.txstatus + ")." + (look.message ? " " + look.message : ""),
+      text: who + " does not show this payment as successful (its status: " + look.txstatus + ")." + (look.message ? " " + look.message : ""),
     };
   }
   const diff = Math.abs(Number(look.amount) - Number(unitPrice));
-  if (!(diff < 0.01)) {
+  // Some PaySwitch answers give the amount in pesewas
+  const diffPesewas = Math.abs(Number(look.amount) / 100 - Number(unitPrice));
+  if (!(diff < 0.01) && !(who === "PaySwitch" && diffPesewas < 0.01)) {
     return {
       code: "paid_mismatch",
-      text: "Moolre shows a successful payment of " + look.amount + ", but the order price is " + Number(unitPrice).toFixed(2) + ".",
+      text: who + " shows a successful payment of " + look.amount + ", but the order price is " + Number(unitPrice).toFixed(2) + ".",
     };
   }
-  return { code: "paid_ok", text: "Paid on Moolre. The amount matches the order." };
+  return { code: "paid_ok", text: "Paid on " + who + ". The amount matches the order." };
 }
 
 // END OF FILE
