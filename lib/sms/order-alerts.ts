@@ -6,7 +6,7 @@
 // The admin turns this on or off on the Supplier orders page.
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendSms } from "@/lib/sms/provider";
-import { normalizePhone, parseSizeGb, beneficiaryOf } from "@/lib/suppliers/justice";
+import { normalizePhone, parseSizeGb } from "@/lib/suppliers/justice";
 
 export type AlertKind = "delivered" | "queued";
 
@@ -63,11 +63,12 @@ function packLabel(productName: any, variantName: any): string {
   return size ? net + " " + size + "GB" : net;
 }
 
-// Builds the text and keeps it within one SMS (160 characters)
-export function alertText(kind: AlertKind, beneficiary: string, pack: string): string {
-  const who = beneficiary || "your customer";
+// Builds the text and keeps it within one SMS (160 characters).
+// It names the ORDER ID, never the customer's phone number.
+export function alertText(kind: AlertKind, orderNumber: string, pack: string): string {
+  const id = orderNumber || "your order";
   const make = (withPack: boolean) => {
-    const sale = "Your sale for " + who + (withPack && pack ? " (" + pack + ")" : "");
+    const sale = "Your sale " + id + (withPack && pack ? " (" + pack + ")" : "");
     if (kind === "delivered") {
       return sale + " is marked delivered successfully. Revert to admin for support if customer reports otherwise.";
     }
@@ -88,7 +89,7 @@ export async function alertVendor(orderId: string, kind: AlertKind): Promise<str
 
     const { data: o } = await admin
       .from("orders")
-      .select("id, vendor_id, product_name, variant_name, custom_field_values, supplier, supplier_status")
+      .select("id, order_number, vendor_id, product_name, variant_name, supplier, supplier_status")
       .eq("id", orderId)
       .maybeSingle();
     if (!o || !o.vendor_id) return "no vendor";
@@ -111,8 +112,7 @@ export async function alertVendor(orderId: string, kind: AlertKind): Promise<str
       .insert({ order_id: o.id, kind, vendor_id: o.vendor_id, phone: local });
     if (claimErr) return claimErr.code === "23505" ? "already sent" : "claim failed: " + claimErr.message;
 
-    const beneficiary = normalizePhone(beneficiaryOf(o.custom_field_values));
-    const text = alertText(kind, beneficiary, packLabel(o.product_name, o.variant_name));
+    const text = alertText(kind, String(o.order_number || ""), packLabel(o.product_name, o.variant_name));
     const ok = await withTimeout(sendSms("233" + local.slice(1), text, (kind === "delivered" ? "vd-" : "vq-") + o.id), 8000, false);
     await admin.from("vendor_order_sms").update({ sent: ok }).eq("order_id", o.id).eq("kind", kind);
     console.log("vendor " + kind + " SMS", o.id, ok ? "sent" : "not sent");
