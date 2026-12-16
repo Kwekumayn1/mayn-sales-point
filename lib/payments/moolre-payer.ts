@@ -1,4 +1,5 @@
-// Finds out which number paid an order (asks Moolre directly).
+// Finds out which number paid an order (asks Moolre, or PaySwitch for PaySwitch payments).
+import { transactionsFor, payswitchStatus } from "@/lib/payments/payswitch";
 
 // 0XXXXXXXXX when it looks like a Ghana number, "" otherwise
 export function cleanPayer(raw: unknown): string {
@@ -10,6 +11,16 @@ export function cleanPayer(raw: unknown): string {
 }
 
 export async function fetchMoolrePayer(reference: string): Promise<string> {
+  // Started on PaySwitch: the paying number comes from PaySwitch or our record
+  const txs = await transactionsFor(reference);
+  if (txs.length > 0) {
+    for (const t of txs) {
+      const st = await payswitchStatus(String(t.transaction_id));
+      if (st.paid) return cleanPayer(st.payer || t.payer);
+    }
+    return cleanPayer(txs[0].payer);
+  }
+
   const base =
     process.env.MOOLRE_PRODUCTION === "true"
       ? "https://api.moolre.com"
