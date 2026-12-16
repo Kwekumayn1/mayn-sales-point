@@ -1,0 +1,287 @@
+// PaySwitch (TheTeller) payment provider adapter.
+// Used only when the admin switches payments to PaySwitch on the
+// "Payment provider" page. Moolre stays the default.
+//
+// Vercel settings (never put these in code or chat):
+//   PAYSWITCH_MERCHANT_ID, PAYSWITCH_API_USER, PAYSWITCH_API_KEY
+//   PAYSWITCH_TEST = "true" only for test.theteller.net
+//   Optional, only if PaySwitch gives you different addresses:
+//   PAYSWITCH_CHECKOUT_URL, PAYSWITCH_PROCESS_URL, PAYSWITCH_STATUS_URL (use {id})
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export type Provider = "moolre" | "payswitch";
+
+// ---------------------------------------------------------------
+// Which provider takes NEW payments (admin switch, cached 20 seconds)
+// ---------------------------------------------------------------
+let cached: { p: Provider; at: number } | null = null;
+
+export async function activeProvider(): Promise<Provider> {
+  if (cached && Date.now() - cached.at < 20000) return cached.p;
+  let p: Provider = "moolre";
+  try {
+    const admin: any = createAdminClient();
+    const { data } = await admin.from("msp_settings").select("value").eq("key", "payment_provider").maybeSingle();
+    if (data && data.value === "payswitch" && payswitchReady()) p = "payswitch";
+  } catch {
+    p = "moolre";
+  }
+  cached = { p, at: Date.now() };
+  return p;
+}
+
+export function forgetProviderCache() {
+  cached = null;
+}
+
+export function payswitchReady(): boolean {
+  return !!(process.env.PAYSWITCH_MERCHANT_ID && process.env.PAYSWITCH_API_USER && process.env.PAYSWITCH_API_KEY);
+}
+
+// ---------------------------------------------------------------
+// Addresses and headers
+// ---------------------------------------------------------------
+function isTest() {
+  return process.env.PAYSWITCH_TEST === "true";
+}
+function checkoutUrl() {
+  return process.env.PAYSWITCH_CHECKOUT_URL || (isTest() ? "https://test.theteller.net/checkout/initiate" : "https://checkout.theteller.net/initiate");
+}
+function processUrl() {
+  return process.env.PAYSWITCH_PROCESS_URL || (isTest() ? "https://test.theteller.net/v1.1/transaction/process" : "https://prod.theteller.net/v1.1/transaction/process");
+}
+function statusUrl(id: string) {
+  const t =
+    process.env.PAYSWITCH_STATUS_URL ||
+    (isTest()
+      ? "https://test.theteller.net/v1.1/users/transactions/{id}/status"
+      : "https://prod.theteller.net/v1.1/users/transactions/{id}/status");
+  return t.replace("{id}", id);
+}
+function headers(): Record<string, string> {
+  const token = Buffer.from(String(process.env.PAYSWITCH_API_USER || "") + ":" + String(process.env.PAYSWITCH_API_KEY || "")).toString("base64");
+  return {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-cache",
+    Authorization: "Basic " + token,
+    "Merchant-Id": String(process.env.PAYSWITCH_MERCHANT_ID || ""),
+  };
+}
+
+function siteUrl(): string {
+  return String(process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/+$/, "");
+}
+
+// GHS 5.99 -> "000000000599"
+export function tellerAmount(amount: number | string): string {
+  const p = Math.round(Number(amount) * 100);
+  return String(p).padStart(12, "0");
+}
+
+// PaySwitch network codes
+export function rSwitchFor(local: string): string | null {
+  const p = String(local || "").slice(0, 3);
+  if (["024", "025", "053", "054", "055", "059"].indexOf(p) !== -1) return "MTN";
+  if (["020", "050"].indexOf(p) !== -1) return "VDF";
+  if (["026", "056"].indexOf(p) !== -1) return process.env.PAYSWITCH_AT_SWITCH || "ATL";
+  if (["027", "057"].indexOf(p) !== -1) return process.env.PAYSWITCH_AT_SWITCH || "TGO";
+  return null;
+}
+
+async function call(url: string, method: "GET" | "POST", body?: any, ms = 15000): Promise<{ http: number; json: any; text: string } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: headers(),
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    return { http: res.status, json, text };
+  } catch {
+    return null; // timed out or no connection
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------------------------------------------------------------
+// Our record of each PaySwitch payment (12-digit transaction ID <-> our reference)
+// ---------------------------------------------------------------
+async function newTransaction(reference: string, kind: string, amount: number, extra: Record<string, any>): Promise<string> {
+  const admin: any = createAdminClient();
+  for (let i = 0; i < 5; i++) {
+    let id = String(Math.floor(1 + Math.random() * 9));
+    for (let k = 0; k < 11; k++) id += String(Math.floor(Math.random() * 10));
+    const { error } = await admin
+      .from("payswitch_tx")
+      .insert({ transaction_id: id, reference, kind, amount, ...extra });
+    if (!error) return id;
+    if (error.code !== "23505") throw new Error("Could not save the PaySwitch payment: " + error.message);
+  }
+  throw new Error("Could not create a PaySwitch transaction ID.");
+}
+
+export async function transactionsFor(reference: string): Promise<any[]> {
+  try {
+    const admin: any = createAdminClient();
+    const { data } = await admin
+      .from("payswitch_tx")
+      .select("transaction_id, reference, kind, amount, redirect, status, created_at")
+      .eq("reference", reference)
+      .order("created_at", { ascending: false })
+      .limit(3);
+    return data || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function transactionById(id: string): Promise<any | null> {
+  const m = String(id || "").match(/[0-9]{12}/);
+  if (!m) return null;
+  const admin: any = createAdminClient();
+  const { data } = await admin.from("payswitch_tx").select("*").eq("transaction_id", m[0]).maybeSingle();
+  return data || null;
+}
+
+export async function setTransactionStatus(id: string, status: string, payer?: string) {
+  try {
+    const admin: any = createAdminClient();
+    const row: any = { status, updated_at: new Date().toISOString() };
+    if (payer) row.payer = payer;
+    await admin.from("payswitch_tx").update(row).eq("transaction_id", id);
+  } catch {
+    // record keeping only
+  }
+}
+
+// ---------------------------------------------------------------
+// 1) Payment page (website checkout, wallet top-up, own products, USSD packs)
+// ---------------------------------------------------------------
+export async function payswitchCheckout(p: { reference: string; email: string; amount: string; redirect: string }) {
+  const id = await newTransaction(p.reference, "page", Number(p.amount), { redirect: p.redirect });
+  const r = await call(checkoutUrl(), "POST", {
+    merchant_id: process.env.PAYSWITCH_MERCHANT_ID,
+    transaction_id: id,
+    desc: "Payment " + p.reference,
+    amount: tellerAmount(p.amount),
+    // PaySwitch adds ?code=..&status=.. to this; our return page ignores the extras
+    redirect_url: siteUrl() + "/api/payswitch/return?t=" + id,
+    email: p.email,
+  });
+  const url = r && r.json ? r.json.checkout_url : "";
+  if (!url) {
+    const why = r ? (r.json && (r.json.reason || r.json.message)) || r.text.slice(0, 200) : "no answer";
+    await setTransactionStatus(id, "failed");
+    throw new Error("PaySwitch did not give a payment page (" + why + ")");
+  }
+  return { authorizationUrl: String(url) };
+}
+
+// ---------------------------------------------------------------
+// 2) Direct MoMo prompt (USSD). No OTP step on PaySwitch.
+// ---------------------------------------------------------------
+export type SwitchPrompt = { kind: "sent" } | { kind: "uncertain" } | { kind: "error"; message: string };
+
+export async function payswitchPrompt(p: { payer: string; amount: string; reference: string }): Promise<SwitchPrompt> {
+  const rs = rSwitchFor(p.payer);
+  if (!rs) return { kind: "error", message: "Network not supported for this number" };
+  const id = await newTransaction(p.reference, "prompt", Number(p.amount), { payer: p.payer });
+  const r = await call(processUrl(), "POST", {
+    amount: tellerAmount(p.amount),
+    processing_code: "000200",
+    transaction_id: id,
+    desc: "Payment " + p.reference,
+    merchant_id: process.env.PAYSWITCH_MERCHANT_ID,
+    subscriber_number: "233" + String(p.payer).slice(1),
+    "r-switch": rs,
+    callback_url: siteUrl() + "/api/payswitch/callback",
+  });
+  console.log("PaySwitch prompt reply", { ref: p.reference, network: rs, code: r && r.json ? r.json.code : r ? "http " + r.http : "no answer", reason: r && r.json ? String(r.json.reason || "").slice(0, 120) : "" });
+
+  // Keep checking in the background until the customer approves
+  void startWatching(id);
+
+  if (!r) return { kind: "uncertain" };
+  const code = r.json ? String(r.json.code || "") : "";
+  if (code === "000" || code === "111" || /sent|pending/i.test(String(r.json && r.json.status))) return { kind: "sent" };
+  await setTransactionStatus(id, "failed");
+  return { kind: "error", message: (code ? code + " " : "") + String((r.json && r.json.reason) || "Request refused") };
+}
+
+// Asks our own callback page to watch this payment for about 50 seconds
+async function startWatching(id: string) {
+  const base = siteUrl();
+  if (!base) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    await fetch(base + "/api/payswitch/callback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_id: id, watch: true }),
+      signal: controller.signal,
+    });
+  } catch {
+    // the watcher keeps running on its own
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------------------------------------------------------------
+// 3) Status of one transaction
+// ---------------------------------------------------------------
+export type SwitchStatus = {
+  ok: boolean;
+  paid: boolean;
+  final: boolean; // true when it can no longer change (paid or failed)
+  code: string;
+  status: string;
+  reason: string;
+  amount: string;
+  payer: string;
+  error?: string;
+};
+
+function cedis(v: any): string {
+  if (v === undefined || v === null || v === "") return "";
+  const s = String(v);
+  if (/^[0-9]{12}$/.test(s)) return (Number(s) / 100).toFixed(2);
+  return String(Number(s));
+}
+
+export async function payswitchStatus(id: string): Promise<SwitchStatus> {
+  const r = await call(statusUrl(id), "GET", undefined, 8000);
+  if (!r) return { ok: false, paid: false, final: false, code: "", status: "", reason: "", amount: "", payer: "", error: "Could not reach PaySwitch." };
+  const j = r.json || {};
+  const code = String(j.code || "");
+  const status = String(j.status || "").toLowerCase();
+  const paid = code === "000" || status === "approved" || status === "successful" || status === "success";
+  const pending = code === "111" || code === "107" || /pending|processing/.test(status) || code === "";
+  const d = String(j.subscriber_number || "").replace(/\D/g, "");
+  const payer = d.indexOf("233") === 0 && d.length === 12 ? "0" + d.slice(3) : d.length === 10 && d.charAt(0) === "0" ? d : "";
+  return {
+    ok: !!r.json,
+    paid,
+    final: paid || (!!r.json && !pending),
+    code,
+    status,
+    reason: String(j.reason || ""),
+    amount: cedis(j.amount),
+    payer,
+    error: r.json ? undefined : "PaySwitch sent an unreadable answer (HTTP " + r.http + ").",
+  };
+}
+
+// END OF FILE
+  
