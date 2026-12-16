@@ -75,12 +75,16 @@ export async function POST(request: Request) {
     if (!payswitchReady()) return NextResponse.json({ error: "PaySwitch settings are missing in Vercel." }, { status: 400 });
     const st = await payswitchStatus("000000000001");
     if (!st.ok) return NextResponse.json({ ok: false, text: st.error || "No answer from PaySwitch." });
-    const refused = ["600", "979", "999"].indexOf(st.code) !== -1 || /denied|invalid credential/i.test(st.reason);
+    // We ask for a made-up transaction on purpose. "Transaction not found"
+    // means PaySwitch accepted the keys and looked for it: that is a pass.
+    const why = st.reason + " " + st.status;
+    const notFound = /not\s*found/i.test(why);
+    const refused = !notFound && (/denied|invalid|credential|unauthori[sz]ed|not set/i.test(why) || ["600", "979"].indexOf(st.code) !== -1);
     return NextResponse.json({
       ok: !refused,
       text: refused
         ? "PaySwitch refused the keys (" + st.code + " " + st.reason + "). Check the merchant ID, API user and API key."
-        : "PaySwitch answered and accepted the keys (" + (st.code || "-") + " " + (st.reason || st.status) + ").",
+        : "Keys accepted. PaySwitch answered: " + (st.code || "-") + " " + (st.reason || st.status) + (notFound ? " (expected: the test uses a made-up transaction)." : "."),
     });
   }
 
