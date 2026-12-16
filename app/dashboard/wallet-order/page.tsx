@@ -1,104 +1,157 @@
 "use client";
 
-// The Buy for Customer pop-up: only the packages, as big buttons.
-// Continue opens the checkout page, where the customer's number is entered.
-import { createPortal } from "react-dom";
+// Buy for Customer: pick a product, pick a package in the pop-up, then
+// Continue to the checkout page to enter the customer's number and pay
+// from the purchase wallet (same steps a customer sees on the store link).
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { sortVariants } from "./sort-helper";
+import BuySheet from "./buy-sheet";
+
+type Product = { id: string; name: string; base_price: number; image_url?: string | null; description?: string | null };
+type Variant = { id: string; product_id: string; name: string; base_price: number };
 
 const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
-export default function BuySheet(props: {
-  open: any;
-  balance: number;
-  openVariants: any[];
-  costOfVariant: (v: any) => number;
-  costOfProduct: (p: any) => number;
-  variantId: string;
-  setVariantId: (id: string) => void;
-  onClose: () => void;
-}) {
-  const { open, balance, openVariants, costOfVariant, costOfProduct, variantId, setVariantId, onClose } = props;
-  if (typeof document === "undefined") return null;
+export default function WalletOrderPage() {
+  const supabase: any = createClient();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [balance, setBalance] = useState(0);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [costs, setCosts] = useState<Record<string, number>>({});
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState<Product | null>(null);
+  const [variantId, setVariantId] = useState("");
 
-  const chosen = openVariants.find((v) => v.id === variantId);
-  const price = openVariants.length ? (chosen ? costOfVariant(chosen) : null) : costOfProduct(open);
-  const href =
-    "/dashboard/wallet-order/checkout?product=" +
-    encodeURIComponent(open.id) +
-    (chosen ? "&variant=" + encodeURIComponent(chosen.id) : "");
+  useEffect(() => {
+    (async () => {
+      const { data: u } = await supabase.auth.getUser();
+      const uid = u?.user?.id;
+      if (!uid) {
+        setError("Please sign in.");
+        setLoading(false);
+        return;
+      }
+      const [p, v, c, w] = await Promise.all([
+        supabase.from("products").select("id,name,base_price,image_url,description").eq("is_active", true).order("name"),
+        supabase.from("product_variants").select("id,product_id,name,base_price").eq("is_active", true).order("name"),
+        supabase.rpc("my_buying_prices"),
+        supabase.rpc("my_wallet_balances"),
+      ]);
+      const cm: Record<string, number> = {};
+      for (const r of (c.data || []) as any[]) cm[r.kind + ":" + r.item_id] = Number(r.price);
+      setCosts(cm);
+      if (p.error) setError(p.error.message);
+      setProducts((p.data || []) as Product[]);
+      setVariants((v.data || []) as Variant[]);
+      const wr = Array.isArray(w.data) ? w.data[0] : w.data;
+      setBalance(wr ? Number(wr.purchase) || 0 : 0);
+      setLoading(false);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  return createPortal(
-    <div
-      className="msp-modal-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div
-        className="msp-modal-card flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="msp-chrome flex items-center gap-3 p-4 text-white">
-          {open.image_url && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={open.image_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="text-lg font-extrabold leading-tight">{open.name}</div>
-            <div className="mt-0.5 text-xs text-white/70">
-              {openVariants.length > 0 ? "Choose a package" : "Tap Continue"} | Wallet: {money(balance)}
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-lg"
-            aria-label="Close"
-          >
-            {"✕"}
-          </button>
+  const costOfProduct = (p: Product) => costs["product:" + p.id] ?? Number(p.base_price);
+  const costOfVariant = (v: Variant) => costs["variant:" + v.id] ?? Number(v.base_price);
+  const variantsOf = (pid: string) => sortVariants(variants.filter((x) => x.product_id === pid), costOfVariant);
+
+  const tiles = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products
+      .filter((p) => !q || p.name.toLowerCase().includes(q))
+      .map((p) => {
+        const vs = variantsOf(p.id);
+        const price = vs.length ? Math.min(...vs.map((x) => costOfVariant(x))) : costOfProduct(p);
+        return { p, price, hasVariants: vs.length > 0 };
+      })
+      .sort((a, b) => a.price - b.price || a.p.name.localeCompare(b.p.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products, variants, costs, search]);
+
+  // While the pop-up is open: stop the page behind it scrolling, Esc closes it
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="mx-auto max-w-4xl p-4 pb-10">
+      <h1 className="text-xl font-bold text-indigo">Buy for Customer</h1>
+      <div className="mt-3 flex items-center justify-between rounded-2xl border border-line bg-white p-4">
+        <div>
+          <div className="text-xs text-ink/60">Purchase wallet balance</div>
+          <div className="text-2xl font-bold text-ink">{money(balance)}</div>
         </div>
-
-        <div className="flex-1 overflow-y-auto p-4">
-          {open.description && <p className="mb-3 text-sm text-ink/70">{open.description}</p>}
-          {openVariants.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2">
-              {openVariants.map((v) => {
-                const on = variantId === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    onClick={() => setVariantId(v.id)}
-                    className={`rounded-2xl border-2 p-3 text-left ${on ? "border-gold bg-paper shadow-md" : "border-line bg-white"}`}
-                  >
-                    <div className="text-base font-extrabold leading-tight">{v.name}</div>
-                    <div className={`mt-1 text-sm font-bold ${on ? "text-gold" : "text-ink/70"}`}>{money(costOfVariant(v))}</div>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="rounded-2xl bg-paper p-4 text-center">
-              <div className="text-sm text-ink/60">Price</div>
-              <div className="text-2xl font-black">{money(costOfProduct(open))}</div>
-            </div>
-          )}
-        </div>
-
-        <div className="border-t border-line bg-white p-4">
-          {price === null ? (
-            <div className="rounded-pill bg-ink/10 py-4 text-center text-base font-extrabold text-ink/50">Tap a package above</div>
-          ) : (
-            <Link
-              href={href}
-              className="block rounded-pill bg-gold py-4 text-center text-lg font-extrabold text-white shadow"
-            >
-              Continue {chosen ? "- " + chosen.name + " " : ""}- {money(price)}
-            </Link>
-          )}
-        </div>
+        <Link href="/dashboard/wallet" className="rounded-pill bg-gold px-4 py-2 text-sm font-semibold text-white">
+          Top up
+        </Link>
       </div>
-    </div>,
-    document.body
+
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search products"
+        className="mt-4 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
+      />
+
+      {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+      {loading && <p className="mt-4 text-sm text-ink/60">Loading...</p>}
+      {!loading && tiles.length === 0 && <p className="mt-4 text-sm text-ink/60">No products found.</p>}
+
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {tiles.map(({ p, price, hasVariants }) => (
+          <button
+            key={p.id}
+            onClick={() => {
+              setOpen(p);
+              setVariantId("");
+            }}
+            className="overflow-hidden rounded-2xl border border-line bg-white text-left shadow-sm transition active:scale-95"
+          >
+            <div className="aspect-square w-full bg-paper">
+              {p.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.image_url} alt={p.name} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full items-center justify-center text-3xl text-indigo-light/40">{"▢"}</div>
+              )}
+            </div>
+            <div className="p-2.5">
+              <div className="line-clamp-2 text-sm font-semibold leading-tight text-ink">{p.name}</div>
+              <div className="mt-1 text-sm font-bold text-indigo">
+                {hasVariants ? "From " : ""}
+                {money(price)}
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {open && (
+        <BuySheet
+          open={open}
+          balance={balance}
+          openVariants={variantsOf(open.id)}
+          costOfVariant={costOfVariant}
+          costOfProduct={costOfProduct}
+          variantId={variantId}
+          setVariantId={setVariantId}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </div>
   );
 }
 
