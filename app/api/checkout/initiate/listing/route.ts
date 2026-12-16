@@ -88,7 +88,7 @@ export async function POST(request: Request) {
         reference: orderNumber,
         email: placeholderEmail,
         amount: amount.toFixed(2),
-        callback: `${siteUrl}/api/moolre/listing-webhook`,
+        callback: `${siteUrl}/api/moolre/webhook/listing-webhook`, // the real address of the listing confirmation page
         redirect: `${siteUrl}/s/${encodeURIComponent(slug)}?order=${orderNumber}`,
       });
       return NextResponse.json({ authorizationUrl, orderNumber });
