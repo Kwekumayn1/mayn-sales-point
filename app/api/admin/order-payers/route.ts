@@ -35,7 +35,48 @@ async function requireAdmin(): Promise<any | null> {
 
 const ORDER_NUMBER = /^[A-Za-z0-9._:-]{1,40}$/;
 
-type Payer = { number: string; source: string };
+type Payer = { number: string; source: string; name?: string; vid?: string };
+
+// Wallet purchases ("Buy for Customer"): paid from the vendor's purchase
+// wallet, so the "payer" is the vendor. Found by the wallet debit linked to the order.
+async function walletPayers(admin: any, orderNumbers: string[]): Promise<Record<string, Payer>> {
+  const out: Record<string, Payer> = {};
+  if (orderNumbers.length === 0) return out;
+  const { data: ords } = await admin
+    .from("orders")
+    .select("id, order_number, vendor_id")
+    .in("order_number", orderNumbers);
+  const list: any[] = ords ?? [];
+  if (list.length === 0) return out;
+  const { data: debits } = await admin
+    .from("wallet_transactions")
+    .select("related_order_id")
+    .in("related_order_id", list.map((o) => o.id))
+    .eq("wallet_type", "purchase")
+    .lt("amount", 0);
+  const paidFromWallet = new Set(((debits ?? []) as any[]).map((d) => String(d.related_order_id)));
+  const walletOrders = list.filter((o) => paidFromWallet.has(String(o.id)));
+  if (walletOrders.length === 0) return out;
+  const vendorIds = Array.from(new Set(walletOrders.map((o) => String(o.vendor_id))));
+  const { data: vendors } = await admin
+    .from("profiles")
+    .select("id, full_name, vendor_id, phone")
+    .in("id", vendorIds);
+  const byId: Record<string, any> = {};
+  for (const v of (vendors ?? []) as any[]) byId[String(v.id)] = v;
+  for (const o of walletOrders) {
+    const v = byId[String(o.vendor_id)] || {};
+    const d = String(v.phone || "").replace(/\D/g, "");
+    const phone = d.indexOf("233") === 0 && d.length === 12 ? "0" + d.slice(3) : d;
+    out[String(o.order_number)] = {
+      number: phone,
+      source: "wallet",
+      name: String(v.full_name || "Vendor"),
+      vid: v.vendor_id != null ? String(v.vendor_id) : "",
+    };
+  }
+  return out;
+}
 
 export async function POST(request: Request) {
   const admin = await requireAdmin();
@@ -65,6 +106,9 @@ export async function POST(request: Request) {
     if (!order) {
       return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });
     }
+    // Paid from a vendor's wallet: nothing to ask the payment provider
+    const w = (await walletPayers(admin, [orderNumber]))[orderNumber];
+    if (w) return NextResponse.json({ ok: true, ...w });
     const payer = await fetchMoolrePayer(orderNumber);
     if (!payer) {
       return NextResponse.json({
@@ -115,6 +159,12 @@ export async function POST(request: Request) {
           payers[String(r.order_number)] = { number: "0" + m.slice(3), source: "ussd" };
         }
       }
+    }
+
+    // Wallet purchases (Buy for Customer)
+    const still = wanted.filter((n) => !payers[n]);
+    for (let i = 0; i < still.length; i += 100) {
+      Object.assign(payers, await walletPayers(admin, still.slice(i, i + 100)));
     }
   }
   return NextResponse.json({ ok: true, payers });
