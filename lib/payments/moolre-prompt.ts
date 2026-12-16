@@ -3,6 +3,8 @@
 // happen after Moolre says the number was verified, and always use the
 // same order reference, so a customer cannot be charged twice.
 
+import { activeProvider, payswitchPrompt } from "@/lib/payments/payswitch";
+
 export type PromptResult =
   | { kind: "sent" }
   | { kind: "otp" }
@@ -121,6 +123,12 @@ export async function requestMoolrePrompt(params: {
   sessionid?: string; // Uzo USSD session ID, sent only when the switch is on
   stopAfterVerify?: boolean; // true: report "verified" instead of pushing the prompt now
 }): Promise<PromptResult> {
+  // PaySwitch switched on: send the prompt there (no OTP step)
+  // (A code typed for a Moolre payment that started earlier still goes to Moolre.)
+  if (!params.otpcode && (await activeProvider()) === "payswitch") {
+    return await payswitchPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
+  }
+
   const body: Record<string, any> = {
     type: 1,
     channel: channelName(String(params.channel)),
