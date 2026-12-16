@@ -48,7 +48,16 @@ function localNumber(raw: any): string {
 
 function sourceLabel(s: string): string {
   if (s === "ussd") return "USSD";
+  if (s === "wallet") return "Vendor wallet";
   return "Mobile Money";
+}
+
+// How the order was paid, shown as a small tag on each order
+function channelTag(source: string): { text: string; cls: string } | null {
+  if (source === "wallet") return { text: "Wallet purchase", cls: "bg-purple-100 text-purple-800" };
+  if (source === "ussd") return { text: "USSD MoMo", cls: "bg-sky-100 text-sky-800" };
+  if (source) return { text: "Website MoMo", cls: "bg-orange-100 text-orange-800" };
+  return null;
 }
 
 const API = "/api/admin/order-payers";
@@ -144,7 +153,7 @@ export default function AdminOrderStatusPage() {
       if (json && json.ok && json.number) {
         setPayers((prev: any) => ({
           ...prev,
-          [orderNumber]: { number: json.number, source: json.source || "moolre" },
+          [orderNumber]: { number: json.number, source: json.source || "moolre", name: json.name, vid: json.vid },
         }));
       } else {
         setLookupErr((prev: any) => ({
@@ -173,10 +182,20 @@ export default function AdminOrderStatusPage() {
 
   const q = search.trim().toLowerCase();
   const shown = rows.filter((r: any) => {
-    if (filter !== "all" && r.status !== filter) return false;
-    if (!q) return true;
     const payer = payers[String(r.order_number)];
-    const hay = [r.order_number, r.phone, r.product, r.item, r.vendor, payer ? payer.number : ""]
+    if (filter === "wallet") {
+      if (!payer || payer.source !== "wallet") return false;
+    } else if (filter !== "all" && r.status !== filter) return false;
+    if (!q) return true;
+    const hay = [
+      r.order_number,
+      r.phone,
+      r.product,
+      r.item,
+      r.vendor,
+      payer ? payer.number : "",
+      payer && payer.source === "wallet" ? "wallet " + (payer.name || "") + " id " + (payer.vid || "") : "",
+    ]
       .map((x: any) => String(x || "").toLowerCase())
       .join(" ");
     return hay.includes(q);
@@ -187,6 +206,7 @@ export default function AdminOrderStatusPage() {
     ["processed", "Processed"],
     ["delivered", "Delivered"],
     ["pending_payment", "Awaiting payment"],
+    ["wallet", "Wallet purchases"],
   ];
 
   return (
@@ -250,6 +270,8 @@ export default function AdminOrderStatusPage() {
           const beneficiary = localNumber(r.phone);
           const differs = payerNumber !== "" && beneficiary !== "" && beneficiary !== payerNumber;
           const notPaidYet = r.status === "pending_payment";
+          const isWallet = !!payer && payer.source === "wallet";
+          const tag = channelTag(payer ? String(payer.source || "") : "");
           return (
             <div key={r.order_id} className="rounded-xl border border-line bg-white p-3">
               <div className="flex items-start justify-between gap-2">
@@ -261,6 +283,11 @@ export default function AdminOrderStatusPage() {
                   <div className="mt-0.5 text-xs text-ink/60">
                     {r.order_number} &middot; {when(r.created_at)}
                   </div>
+                  {tag && (
+                    <span className={"mt-1 inline-block rounded-pill px-2 py-0.5 text-[11px] font-bold " + tag.cls}>
+                      {tag.text}
+                    </span>
+                  )}
                 </div>
                 <span className={"shrink-0 rounded-pill px-3 py-1 text-xs font-semibold " + badge(r.status)}>
                   {label(r.status)}
@@ -274,7 +301,19 @@ export default function AdminOrderStatusPage() {
 
               {/* Who paid */}
               <div className="mt-2 rounded-lg bg-paper px-3 py-2 text-sm">
-                {payerNumber ? (
+                {isWallet ? (
+                  <div>
+                    <div>
+                      Paid from wallet: <b>{payer.name || "Vendor"}</b>
+                      {payer.vid ? " (ID " + payer.vid + ")" : ""}
+                      {payerNumber ? " | " + payerNumber : ""}
+                    </div>
+                    <p className="mt-1 text-xs text-purple-800">
+                      Bought with the vendor&apos;s purchase wallet (Buy for Customer). No MoMo payment: a refund goes
+                      back to the vendor&apos;s wallet.
+                    </p>
+                  </div>
+                ) : payerNumber ? (
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span>
@@ -323,4 +362,4 @@ export default function AdminOrderStatusPage() {
   );
 }
 
-// END OF FILEclassName="mt-
+// END OF FILE
