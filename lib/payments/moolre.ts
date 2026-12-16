@@ -1,9 +1,13 @@
 // Moolre payment provider adapter.
+// PaySwitch: when the admin switches payments to PaySwitch, new payment
+// pages go there instead, and payments started on PaySwitch are checked there.
 //
 // This is the one file that knows Moolre's specific request/response
 // shape. If the platform ever switches or adds another Ghana payment
 // provider, only this file (and its env vars) needs to change — the
 // rest of the app just calls initiateMoolrePayment/verifyMoolrePayment.
+
+import { activeProvider, payswitchCheckout, transactionsFor, payswitchStatus } from "@/lib/payments/payswitch";
 
 type InitiateParams = {
   reference: string;
@@ -77,6 +81,15 @@ async function safeFetch(url: string, body: object) {
 }
 
 export async function initiateMoolrePayment(params: InitiateParams) {
+  if ((await activeProvider()) === "payswitch") {
+    return await payswitchCheckout({
+      reference: params.reference,
+      email: params.email,
+      amount: params.amount,
+      redirect: params.redirect,
+    });
+  }
+
   const body = {
     state: "starter",
     accountnumber: process.env.MOOLRE_ACCOUNT_NUMBER,
@@ -105,6 +118,20 @@ export async function initiateMoolrePayment(params: InitiateParams) {
 }
 
 export async function verifyMoolrePayment(reference: string) {
+  // Started on PaySwitch: ask PaySwitch (newest attempt first)
+  const txs = await transactionsFor(reference);
+  if (txs.length > 0) {
+    let last: any = null;
+    for (const t of txs) {
+      const st = await payswitchStatus(String(t.transaction_id));
+      last = st;
+      if (st.paid) {
+        return { status: "success", externalRef: String(t.transaction_id), amount: st.amount || String(t.amount), accountNumber: undefined };
+      }
+    }
+    return { status: last ? last.status || "pending" : "pending", externalRef: undefined, amount: undefined, accountNumber: undefined };
+  }
+
   const { json } = await safeFetch(statusUrl(), {
     type: 1,
     idtype: "1",
@@ -120,4 +147,6 @@ export async function verifyMoolrePayment(reference: string) {
     amount: result.amount as string | undefined,
     accountNumber: result.accountnumber as string | undefined,
   };
-    }
+}
+
+// END OF FILE
