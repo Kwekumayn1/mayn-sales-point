@@ -184,8 +184,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   const notice = useManualNotice(ready, pathname);
-  // Dame pages: no floating buttons over the board
-  const gameScreen = pathname.startsWith("/dashboard/games");
+  // Dame pages and the wallet checkout: no floating buttons over the content
+  const gameScreen = pathname.startsWith("/dashboard/games") || pathname.startsWith("/dashboard/wallet-order/checkout");
   const manualNew = notice.item;
   // Money for selling (purchase wallet), shown at the top
   const walletBal = useWalletBalance(ready && !isManager, pathname);
