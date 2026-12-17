@@ -39,16 +39,22 @@ export default function PaymentProviderPage() {
     void load();
   }, []);
 
-  async function choose(provider: "moolre" | "payswitch") {
+  type P = "moolre" | "payswitch";
+  const label = (p: P) => (p === "payswitch" ? "PaySwitch" : "Moolre");
+
+  // Change one or both channels. Payments already started finish where they started.
+  async function choose(web: P, ussd: P) {
     const ask =
-      provider === "payswitch"
-        ? "Switch ALL new payments to PaySwitch? Website checkout, wallet top-ups, own products, USSD session packs and USSD MoMo prompts will use PaySwitch from now on. Payments already started on Moolre still finish on Moolre."
-        : "Switch ALL new payments back to Moolre? Payments already started on PaySwitch still finish on PaySwitch.";
+      "Set new payments to:\n\nWebsite payments: " +
+      label(web) +
+      "\n(store checkout, wallet top-ups, own products, USSD session packs)\n\nUSSD MoMo prompts: " +
+      label(ussd) +
+      "\n\nPayments already started finish with the provider they started on.";
     if (!window.confirm(ask)) return;
     setBusy("set");
-    const r = await api({ action: "set", provider });
+    const r = await api({ action: "set", web, ussd });
     setBusy("");
-    setMsg(r.error ? "Error: " + r.error : "Done. New payments now go to " + (provider === "payswitch" ? "PaySwitch" : "Moolre") + ".");
+    setMsg(r.error ? "Error: " + r.error : "Done. Website: " + label(r.web) + " | USSD: " + label(r.ussd) + ".");
     await load();
   }
 
@@ -69,44 +75,84 @@ export default function PaymentProviderPage() {
   }
 
   const btn = "rounded-pill px-4 py-2 text-sm font-bold disabled:opacity-50";
-  const active = info ? info.active : "";
+  const web: P = info && info.web === "payswitch" ? "payswitch" : "moolre";
+  const ussd: P = info && info.ussd === "payswitch" ? "payswitch" : "moolre";
+  const presets: { web: P; ussd: P; text: string }[] = [
+    { web: "moolre", ussd: "moolre", text: "Moolre for all" },
+    { web: "payswitch", ussd: "payswitch", text: "PaySwitch for all" },
+    { web: "moolre", ussd: "payswitch", text: "Moolre website + PaySwitch USSD" },
+    { web: "payswitch", ussd: "moolre", text: "PaySwitch website + Moolre USSD" },
+  ];
   const s = info ? info.setup : {};
 
   return (
     <div className="mx-auto max-w-2xl">
       <h1 className="text-2xl font-black text-ink">Payment provider</h1>
       <p className="mt-1 text-sm text-ink/60">
-        Choose who collects Mobile Money for every new payment on the site and on USSD.
+        Choose who collects Mobile Money: one provider for website payments and one for USSD prompts, or the same for both.
       </p>
 
       {!info && <p className="mt-6 text-sm text-ink/60">Loading...</p>}
 
       {info && (
         <>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <div className={"rounded-2xl border-2 bg-white p-4 " + (active === "moolre" ? "border-leaf" : "border-line")}>
-              <p className="text-xs text-ink/50">Provider</p>
-              <p className="text-xl font-black">Moolre</p>
-              <p className={"mt-1 text-sm font-bold " + (active === "moolre" ? "text-leaf" : "text-ink/40")}>
-                {active === "moolre" ? "ACTIVE" : "Not active"}
-              </p>
-              {active !== "moolre" && (
-                <button className={btn + " mt-3 bg-ink text-white"} disabled={!!busy} onClick={() => choose("moolre")}>
-                  Use Moolre
-                </button>
-              )}
-            </div>
-            <div className={"rounded-2xl border-2 bg-white p-4 " + (active === "payswitch" ? "border-leaf" : "border-line")}>
-              <p className="text-xs text-ink/50">Provider</p>
-              <p className="text-xl font-black">PaySwitch</p>
-              <p className={"mt-1 text-sm font-bold " + (active === "payswitch" ? "text-leaf" : "text-ink/40")}>
-                {active === "payswitch" ? "ACTIVE" : "Not active"}
-              </p>
-              {active !== "payswitch" && (
-                <button className={btn + " mt-3 bg-gold text-white"} disabled={!!busy || !info.ready} onClick={() => choose("payswitch")}>
-                  Use PaySwitch
-                </button>
-              )}
+          <div className="mt-5 flex flex-col gap-3">
+            {(
+              [
+                ["web", "Website payments", "Store checkout, wallet top-ups, own products, USSD session packs"],
+                ["ussd", "USSD MoMo prompts", "The payment prompt customers get after buying on USSD"],
+              ] as const
+            ).map(([ch, title, sub]) => {
+              const now: P = ch === "web" ? web : ussd;
+              return (
+                <div key={ch} className="rounded-2xl border border-line bg-white p-4">
+                  <p className="text-base font-black text-ink">{title}</p>
+                  <p className="text-xs text-ink/55">{sub}</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {(["moolre", "payswitch"] as const).map((pv) => {
+                      const on = now === pv;
+                      return (
+                        <button
+                          key={pv}
+                          disabled={!!busy || on || (pv === "payswitch" && !info.ready)}
+                          onClick={() => (ch === "web" ? choose(pv, ussd) : choose(web, pv))}
+                          className={
+                            "rounded-2xl border-2 py-3 text-sm font-extrabold disabled:cursor-default " +
+                            (on ? "border-leaf bg-paper text-leaf" : "border-line bg-white text-ink disabled:opacity-50")
+                          }
+                        >
+                          {label(pv)}
+                          <span className="block text-[11px] font-bold">{on ? "ACTIVE" : "Tap to use"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="rounded-2xl border border-line bg-white p-4">
+              <p className="text-sm font-bold text-ink">Quick choices</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {presets.map((pr) => {
+                  const on = pr.web === web && pr.ussd === ussd;
+                  const needsSwitch = pr.web === "payswitch" || pr.ussd === "payswitch";
+                  return (
+                    <button
+                      key={pr.text}
+                      disabled={!!busy || on || (needsSwitch && !info.ready)}
+                      onClick={() => choose(pr.web, pr.ussd)}
+                      className={
+                        "rounded-pill px-3 py-2 text-xs font-extrabold " +
+                        (on ? "bg-leaf text-white" : "bg-paper text-ink ring-1 ring-line disabled:opacity-50")
+                      }
+                    >
+                      {on ? "\u2713 " : ""}
+                      {pr.text}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
