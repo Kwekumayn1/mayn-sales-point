@@ -9,6 +9,7 @@ import UssdWidget from "./ussd-widget";
 import LogoutButton from "./logout-button";
 import { NavIcon, WalletChip, useWalletBalance } from "./nav-icons";
 import ManagerEarnings from "./manager-earnings";
+import GrowAlert from "./grow-alert";
 
 type Item = { href: string; label: string };
 
@@ -58,6 +59,7 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/manual", label: "MaynTV editor" },
   { href: "/dashboard/admin/checker", label: "Results Checker" },
   { href: "/dashboard/admin/team", label: "Team prices" },
+  { href: "/dashboard/admin/affiliates", label: "Affiliate prices" },
 ];
 
 // Team managers have no store: only these pages
@@ -332,6 +334,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {!gameScreen && <MaynTVButton notice={notice} pathname={pathname} />}
         <UssdWidget hidden={!ready || isManager || gameScreen} pathname={pathname} />
         <ManagerEarnings hidden={!ready || !isManager || gameScreen} />
+        <GrowAlert hidden={!ready || gameScreen || (teamRole !== "seller" && teamRole !== "affiliate")} pathname={pathname} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
