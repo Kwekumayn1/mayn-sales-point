@@ -14,24 +14,43 @@ export type Provider = "moolre" | "payswitch";
 // ---------------------------------------------------------------
 // Which provider takes NEW payments (admin switch, cached 20 seconds)
 // ---------------------------------------------------------------
-let cached: { p: Provider; at: number } | null = null;
+// Two separate switches:
+//   "web"  = payment pages (website checkout, wallet top-ups, own products, USSD session packs)
+//   "ussd" = the MoMo prompt sent to customers who buy on USSD
+// Each can be Moolre or PaySwitch. If a switch was never set, the older single
+// "payment_provider" setting is used.
+export type Channel = "web" | "ussd";
+const cached: Record<string, { p: Provider; at: number }> = {};
 
-export async function activeProvider(): Promise<Provider> {
-  if (cached && Date.now() - cached.at < 20000) return cached.p;
+export function providerKey(channel: Channel): string {
+  return channel === "ussd" ? "payment_provider_ussd" : "payment_provider_web";
+}
+
+export async function activeProvider(channel: Channel = "web"): Promise<Provider> {
+  const c = cached[channel];
+  if (c && Date.now() - c.at < 20000) return c.p;
   let p: Provider = "moolre";
   try {
     const admin: any = createAdminClient();
-    const { data } = await admin.from("msp_settings").select("value").eq("key", "payment_provider").maybeSingle();
-    if (data && data.value === "payswitch" && payswitchReady()) p = "payswitch";
+    const { data } = await admin
+      .from("msp_settings")
+      .select("key, value")
+      .in("key", [providerKey(channel), "payment_provider"]);
+    const rows: any[] = data || [];
+    const own = rows.find((r) => r.key === providerKey(channel));
+    const old = rows.find((r) => r.key === "payment_provider");
+    const v = own ? own.value : old ? old.value : "moolre";
+    if (v === "payswitch" && payswitchReady()) p = "payswitch";
   } catch {
     p = "moolre";
   }
-  cached = { p, at: Date.now() };
+  cached[channel] = { p, at: Date.now() };
   return p;
 }
 
 export function forgetProviderCache() {
-  cached = null;
+  delete cached.web;
+  delete cached.ussd;
 }
 
 export function payswitchReady(): boolean {
