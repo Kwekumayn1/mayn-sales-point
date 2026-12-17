@@ -2,6 +2,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import ProfitCard from "./profit-card";
 import CopyButton from "./copy-button";
+import AdminOverview from "./admin-overview";
+import { NavIcon } from "./nav-icons";
 
 // Kente-style stripe in the colours of the Ghana flag
 const KENTE =
@@ -41,6 +43,10 @@ const ADMIN_ACTIONS: Action[] = [
   { href: "/dashboard/admin/sms-prices", label: "SMS prices", icon: "✉️" },
   { href: "/dashboard/admin/ussd-prices", label: "USSD prices", icon: "📞" },
   { href: "/dashboard/admin/sms-provider", label: "SMS provider", icon: "📡" },
+  { href: "/dashboard/admin/justice", label: "Supplier orders", icon: "🚚" },
+  { href: "/dashboard/admin/payments", label: "Payment provider", icon: "🔁" },
+  { href: "/dashboard/admin/team", label: "Team prices", icon: "👑" },
+  { href: "/dashboard/admin/affiliates", label: "Affiliate prices", icon: "🤝" },
 ];
 
 function ordinal(n: number): string {
@@ -52,18 +58,18 @@ function ordinal(n: number): string {
 
 function ActionGrid(props: { actions: Action[] }) {
   return (
-    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="mt-3 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
       {props.actions.map((a, i) => {
         const t = TINTS[i % TINTS.length];
         return (
           <Link
             key={a.href}
             href={a.href}
-            className="flex flex-col items-center rounded-2xl p-4 text-center shadow-sm active:scale-95"
+            className="flex flex-col items-center rounded-2xl px-2 py-4 text-center shadow-sm transition active:scale-95"
             style={{ background: t.bg, border: "1px solid " + t.border }}
           >
-            <span className="text-2xl">{a.icon}</span>
-            <span className="mt-2 text-sm font-semibold text-ink">{a.label}</span>
+            <NavIcon href={a.href} active={false} />
+            <span className="mt-2 text-[12px] font-extrabold leading-tight text-ink">{a.label}</span>
           </Link>
         );
       })}
@@ -258,7 +264,11 @@ export default async function DashboardPage() {
         </div>
       </section>
 
+      {/* Admin: today's business and what needs attention */}
+      {isAdmin && <AdminOverview />}
+
       {/* Wallets */}
+      {isAdmin && <h2 className="mt-8 text-lg font-black text-ink">Your own wallet</h2>}
       <ProfitCard profit={profit} purchase={purchase} earnedMonth={earnedMonth} />
 
       {/* Stats */}
@@ -266,22 +276,22 @@ export default async function DashboardPage() {
         {stats.map((s) => (
           <div
             key={s.label}
-            className="rounded-2xl bg-white p-4 shadow-sm"
-            style={{ borderTop: "4px solid " + s.color }}
+            className="relative overflow-hidden rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line"
           >
-            <p className="text-xs text-ink/60">{s.label}</p>
-            <p className="mt-1 font-display text-2xl text-ink">{s.value}</p>
+            <span className="absolute left-0 top-0 h-full w-1.5" style={{ background: s.color }} />
+            <p className="pl-1 text-[11px] font-bold uppercase tracking-wide text-ink/55">{s.label}</p>
+            <p className="mt-1 pl-1 text-2xl font-black text-ink">{s.value}</p>
           </div>
         ))}
       </div>
 
       {/* Quick actions */}
-      <h2 className="mt-8 font-display text-lg text-indigo">Quick actions</h2>
+      <h2 className="mt-8 text-lg font-black text-ink">Quick actions</h2>
       <ActionGrid actions={actions} />
 
       {isAdmin && (
         <div>
-          <h2 className="mt-8 font-display text-lg text-indigo">Admin shortcuts</h2>
+          <h2 className="mt-8 text-lg font-black text-ink">Admin shortcuts</h2>
           <ActionGrid actions={ADMIN_ACTIONS} />
         </div>
       )}
