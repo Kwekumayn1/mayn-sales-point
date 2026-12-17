@@ -81,7 +81,7 @@ async function safeFetch(url: string, body: object) {
 }
 
 export async function initiateMoolrePayment(params: InitiateParams) {
-  if ((await activeProvider()) === "payswitch") {
+  if ((await activeProvider("web")) === "payswitch") {
     return await payswitchCheckout({
       reference: params.reference,
       email: params.email,
