@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ===== Mayn Sales Point: black & red chrome theme ===== */
+/* ===== Mayn Sales Point: Ruby chrome theme (black & red, polished) ===== */
 
 html {
   -webkit-text-size-adjust: 100%;
@@ -36,13 +36,28 @@ h1 {
   color: #ffffff;
 }
 
-/* ----- Chrome surfaces (headers, brand bars, dark buttons) ----- */
+/* ----- Chrome surfaces (headers, brand bars, dark buttons) -----
+   Layers: moving light sweep, top gloss, red glow, black-to-ruby base */
+@keyframes msp-sheen {
+  0%, 55% { background-position: 160% 0, 0 0, 0 0, 0 0; }
+  100% { background-position: -60% 0, 0 0, 0 0, 0 0; }
+}
 .msp-chrome,
 .bg-indigo {
-  background-color: #16161b;
+  background-color: #141418;
   background-image:
-    radial-gradient(500px 180px at 0% 0%, rgba(229, 23, 47, 0.45), rgba(229, 23, 47, 0) 70%),
-    linear-gradient(135deg, #0b0b0f 0%, #1c1c23 55%, #3a0a12 100%);
+    linear-gradient(115deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 42%),
+    radial-gradient(520px 200px at 0% 0%, rgba(255, 36, 64, 0.55), rgba(229, 23, 47, 0) 70%),
+    linear-gradient(135deg, #070709 0%, #1b1b22 50%, #4a0b16 100%);
+  background-size: 260% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  animation: msp-sheen 7s ease-in-out infinite;
+}
+/* Edge gloss; :where keeps it weaker than shadow-/ring- classes on the element */
+:where(.msp-chrome, .bg-indigo) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 10px 30px rgba(58, 10, 18, 0.22);
 }
 .bg-indigo:hover,
 .hover\:bg-indigo-light:hover {
@@ -51,15 +66,20 @@ h1 {
 
 /* ----- Main buttons: bright red with glow, always white text ----- */
 .bg-gold {
-  background-image: linear-gradient(135deg, #ff2a40 0%, #e5172f 50%, #b5001a 100%);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0) 52%),
+    linear-gradient(180deg, #ff3a50 0%, #e5172f 50%, #a80018 100%);
   color: #ffffff !important;
-  box-shadow: 0 8px 22px rgba(229, 23, 47, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(90, 0, 12, 0.45),
+    0 8px 22px rgba(229, 23, 47, 0.34);
+  text-shadow: 0 1px 1px rgba(90, 0, 12, 0.35);
   font-weight: 800;
 }
 .bg-gold:hover,
 .hover\:bg-gold-dark:hover {
-  box-shadow: 0 10px 28px rgba(229, 23, 47, 0.5);
-  filter: brightness(1.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(90, 0, 12, 0.45),
+    0 12px 30px rgba(229, 23, 47, 0.5);
+  filter: brightness(1.06);
 }
 .bg-gold * {
   color: inherit;
@@ -80,8 +100,10 @@ h1 {
   font-size: 1.05rem;
   font-weight: 900;
   color: #fff;
-  background-image: linear-gradient(135deg, #ff3b4a, #a8001a);
-  box-shadow: 0 6px 18px rgba(229, 23, 47, 0.45);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(135deg, #ff3b4a, #a8001a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgba(229, 23, 47, 0.45);
 }
 
 /* ----- Menu ----- */
@@ -99,8 +121,10 @@ h1 {
   transform: translateX(3px);
 }
 .msp-nav-active {
-  background-image: linear-gradient(135deg, #ff2a40, #b5001a);
-  box-shadow: 0 8px 20px rgba(229, 23, 47, 0.3);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(135deg, #ff2a40, #a80018);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 20px rgba(229, 23, 47, 0.32);
 }
 
 /* ----- Smooth everything ----- */
@@ -144,13 +168,15 @@ input[type="radio"] {
 .rounded-3xl.bg-white,
 .rounded-xl.bg-white.border,
 .rounded-2xl.border.bg-white {
-  box-shadow: 0 1px 2px rgba(18, 18, 22, 0.04), 0 8px 24px rgba(18, 18, 22, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(181, 0, 26, 0.06),
+    0 1px 2px rgba(18, 18, 22, 0.04), 0 8px 24px rgba(18, 18, 22, 0.06);
   transition: box-shadow 0.25s ease, transform 0.25s ease;
 }
 @media (hover: hover) {
   .rounded-2xl.bg-white:hover,
   .rounded-3xl.bg-white:hover {
-    box-shadow: 0 2px 4px rgba(18, 18, 22, 0.05), 0 14px 34px rgba(18, 18, 22, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(229, 23, 47, 0.14),
+      0 2px 4px rgba(18, 18, 22, 0.05), 0 14px 34px rgba(18, 18, 22, 0.1);
   }
 }
 
