@@ -2,7 +2,7 @@
 
 // Admin: Affiliate prices.
 // Recruiter cut = what a seller (or affiliate) earns on each package their
-// affiliates sell. Affiliate cost = actual price + recruiter cut.
+// affiliates sell. Affiliate cost = Manage products price + recruiter cut.
 // Add-on = starting markup new affiliates get, so they can sell at once.
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -110,7 +110,7 @@ export default function AdminAffiliatePricesPage() {
       <h1 className="text-2xl font-black text-ink">Affiliate prices</h1>
       <p className="mt-1 text-sm text-ink/60">
         Team sellers (and their affiliates) recruit affiliates with their own link. <b>Recruiter cut</b> is what the
-        recruiter earns on each package their affiliates sell. Affiliates buy at <b>actual price + recruiter cut</b> at
+        recruiter earns on each package their affiliates sell. Affiliates buy at <b>your Manage products price + recruiter cut</b> at
         every level, so customer prices do not climb. <b>Add-on</b> is the starting profit new affiliates get so they can
         sell at once. Leaders and managers earn nothing on affiliate sales.
       </p>
@@ -128,7 +128,7 @@ export default function AdminAffiliatePricesPage() {
             onClick={() => setMode("percent")}
             className={"rounded-pill py-2 text-xs font-bold " + (mode === "percent" ? "bg-ink text-white" : "bg-paper")}
           >
-            % of actual price
+            % of your price
           </button>
           <label className="text-xs text-ink/60">
             Recruiter cut {mode === "percent" ? "(%)" : "(" + CED + ")"}
@@ -174,7 +174,7 @@ export default function AdminAffiliatePricesPage() {
                 <span className={"text-xs font-bold " + (r.is_set ? "text-leaf" : "text-ink/40")}>{r.is_set ? "set" : "not set"}</span>
               </div>
               <div className="mt-1 text-xs text-ink/60">
-                Actual price {CED} {f2(r.base)} &middot; Affiliate cost {CED} {f2(cost)} &middot; Starting price {CED}{" "}
+                Your price {CED} {f2(r.base)} &middot; Affiliate cost {CED} {f2(cost)} &middot; Starting price {CED}{" "}
                 {f2(cost + Number(r.add_on || 0))}
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
