@@ -162,7 +162,7 @@ export default function SignupPage() {
       {teamCode && teamInfo && teamInfo.ok ? (
         <p className="mt-2 text-xs text-leaf">
           You&apos;re joining {teamInfo.inviter || "your leader"}&apos;s team as a{" "}
-          <b>{teamInfo.joins_as === "manager" ? "Team Manager" : "Seller"}</b>.
+          <b>{teamInfo.joins_as === "manager" ? "Team Manager" : teamInfo.joins_as === "affiliate" ? "Affiliate" : "Seller"}</b>.
         </p>
       ) : (
         <p className="mt-2 text-xs text-leaf">
