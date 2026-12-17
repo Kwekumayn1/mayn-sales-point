@@ -125,7 +125,7 @@ export async function requestMoolrePrompt(params: {
 }): Promise<PromptResult> {
   // PaySwitch switched on: send the prompt there (no OTP step)
   // (A code typed for a Moolre payment that started earlier still goes to Moolre.)
-  if (!params.otpcode && (await activeProvider()) === "payswitch") {
+  if (!params.otpcode && (await activeProvider("ussd")) === "payswitch") {
     return await payswitchPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
   }
 
