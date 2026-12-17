@@ -46,6 +46,7 @@ const P: Record<string, string> = {
   tvedit: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/><path d="m9 17 .8-2.6 4.6-4.6 1.8 1.8-4.6 4.6z"/>',
   crown: '<path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M5 22h14"/>',
   percent: '<circle cx="12" cy="12" r="9"/><path d="m9 15 6-6"/><circle cx="9.5" cy="9.5" r=".8"/><circle cx="14.5" cy="14.5" r=".8"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/><circle cx="20" cy="8" r="1"/><circle cx="4" cy="16" r="1"/>',
   dot: '<circle cx="12" cy="12" r="3"/>',
 };
@@ -79,6 +80,7 @@ const BY_HREF: Record<string, string> = {
   "/dashboard/admin/check-payments": "cardcheck",
   "/dashboard/admin/payments": "swap",
   "/dashboard/admin/justice": "truck",
+  "/dashboard/admin/muviin": "bolt",
   "/dashboard/admin/listings": "layers",
   "/dashboard/admin/export": "download",
   "/dashboard/admin/vendor-prices": "sliders",

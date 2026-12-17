@@ -45,6 +45,7 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/check-payments", label: "Check payments" },
   { href: "/dashboard/admin/payments", label: "Payment provider" },
   { href: "/dashboard/admin/justice", label: "Justice orders" },
+  { href: "/dashboard/admin/muviin", label: "Instant Data (Muviin)" },
   { href: "/dashboard/admin/listings", label: "Vendor listings" },
   { href: "/dashboard/admin/export", label: "Export orders" },
   { href: "/dashboard/admin/vendor-prices", label: "Set vendor prices" },

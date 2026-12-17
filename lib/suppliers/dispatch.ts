@@ -9,18 +9,20 @@ import {
   beneficiaryOf,
 } from "@/lib/suppliers/justice";
 import { xpresPlaceOrder, xpresGetOrder, mapXpresStatus } from "@/lib/suppliers/xpres";
+import { muviinBuyData, muviinGetStatus, mapMuviinStatus } from "@/lib/suppliers/muviin";
 import { alertVendor } from "@/lib/sms/order-alerts";
 
 // Which supplier handles an order:
 //   MTN data        -> Justice Data Shop ("justice"), network MTN
 //   AT BigTime data -> Justice Data Shop ("justice"), network AIRTELTIGO_BIGTIME
 //   ATishare data   -> XpresPortal ("xpres")
+//   Instant Data    -> Muviin ("muviin"), packages linked on the admin Instant Data page
 const ORDER_FIELDS =
-  "id, order_number, status, product_name, variant_name, custom_field_values, supplier_status, supplier_order_id";
+  "id, order_number, status, product_name, variant_id, variant_name, custom_field_values, supplier_status, supplier_order_id";
 
 // Paid orders a supplier can take (used to find orders waiting to be sent)
 export const SUPPLIER_PRODUCTS =
-  "product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%,product_name.ilike.%bigtime%,product_name.ilike.%big time%";
+  "product_name.ilike.%instant data%,product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%,product_name.ilike.%bigtime%,product_name.ilike.%big time%";
 
 export function isBigTime(productName: any): boolean {
   return /big\s*time/i.test(String(productName || ""));
@@ -32,7 +34,13 @@ export function isAtIshare(productName: any): boolean {
   return /ishare|airtel/i.test(p) || /^\s*at\b/i.test(p);
 }
 
-export function supplierFor(productName: any): "justice" | "xpres" | "" {
+// Instant Data products (any network) go to Muviin
+export function isInstantData(productName: any): boolean {
+  return /instant\s*data/i.test(String(productName || ""));
+}
+
+export function supplierFor(productName: any): "justice" | "xpres" | "muviin" | "" {
+  if (isInstantData(productName)) return "muviin";
   if (networkOf(productName) === "MTN") return "justice";
   if (isBigTime(productName)) return "justice";
   if (isAtIshare(productName)) return "xpres";
@@ -40,6 +48,7 @@ export function supplierFor(productName: any): "justice" | "xpres" | "" {
 }
 
 export function supplierLabel(s: any): string {
+  if (s === "muviin") return "Muviin";
   return s === "xpres" ? "XpresPortal" : "Justice";
 }
 
@@ -53,7 +62,11 @@ export function planFor(order: any) {
   const supplier = supplierFor(order.product_name);
   const size = parseSizeGb(order.variant_name);
   const phone = normalizePhone(beneficiaryOf(order.custom_field_values));
-  if (!supplier) return { ok: false, note: "Not an MTN, AT BigTime or ATishare data order." };
+  if (!supplier) return { ok: false, note: "Not an MTN, AT BigTime, ATishare or Instant Data order." };
+  if (supplier === "muviin") {
+    if (!phone) return { ok: false, note: "Beneficiary number is missing or not a valid 10-digit number." };
+    return { ok: true, supplier, network: "", size: 0, phone };
+  }
   if (!size) return { ok: false, note: "No GB size found in the option name." };
   if (!phone) return { ok: false, note: "Beneficiary number is missing or not a valid 10-digit number." };
   const network =
@@ -80,6 +93,18 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   const plan: any = planFor(order);
   if (!plan.ok) return { result: "skipped", note: plan.note };
 
+  // Instant Data: find the Muviin bundle linked to this package
+  let bundleId = 0;
+  if (plan.supplier === "muviin") {
+    const { data: link } = await admin
+      .from("muviin_bundles")
+      .select("bundle_id")
+      .eq("variant_id", order.variant_id)
+      .maybeSingle();
+    bundleId = link ? Number(link.bundle_id) : 0;
+    if (!bundleId) return { result: "skipped", note: "This Instant Data package is not linked to a Muviin bundle yet." };
+  }
+
   // Claim the order. If someone else already did, stop.
   const { data: claimed } = await admin
     .from("orders")
@@ -91,7 +116,10 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
 
   const name = supplierLabel(plan.supplier);
   let placed: any;
-  if (plan.supplier === "xpres") {
+  if (plan.supplier === "muviin") {
+    const extRef = opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
+    placed = await muviinBuyData({ bundleId, phone: plan.phone, extRef });
+  } else if (plan.supplier === "xpres") {
     const reference =
       opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
     placed = await xpresPlaceOrder({ phone: plan.phone, size: plan.size, reference });
@@ -173,7 +201,11 @@ export async function syncOne(order: any) {
 
   let got: any;
   let mapped: "completed" | "failed" | "pending";
-  if (supplier === "xpres") {
+  if (supplier === "muviin") {
+    got = await muviinGetStatus(order.supplier_order_id);
+    if (!got.ok) return { ok: false, note: got.message };
+    mapped = mapMuviinStatus(got.status);
+  } else if (supplier === "xpres") {
     got = await xpresGetOrder(order.supplier_order_id);
     if (!got.ok) return { ok: false, note: got.message };
     mapped = mapXpresStatus(got.status);
