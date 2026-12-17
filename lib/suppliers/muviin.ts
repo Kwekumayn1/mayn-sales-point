@@ -1,0 +1,148 @@
+// Muviin Airtime & Data API: the "Instant Data" products.
+// Docs: POST https://core.muviin.co/src/api/v1/ with header
+// "Authorization: Bearer <key>" and a JSON body { func, prod: "airtime", ... }.
+// Answer: { status: 1, error: "null", data } on success,
+//         { status: 0, error: { message, code }, data: "null" } on error.
+// Vercel setting: MUVIIN_DATA_API_KEY (never in code or chat).
+
+const BASE = process.env.MUVIIN_DATA_API_URL || "https://core.muviin.co/src/api/v1/";
+
+type Call =
+  | { kind: "nokey"; message: string }
+  | { kind: "network"; message: string }
+  | { kind: "ok"; data: any }
+  | { kind: "error"; message: string; httpStatus: number };
+
+async function call(body: Record<string, any>, ms = 15000): Promise<Call> {
+  const key = process.env.MUVIIN_DATA_API_KEY || "";
+  if (!key) return { kind: "nokey", message: "MUVIIN_DATA_API_KEY is not set in Vercel." };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const res = await fetch(BASE, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ prod: "airtime", ...body }),
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    if (json && Number(json.status) === 1) return { kind: "ok", data: json.data };
+    const e = json && json.error;
+    const msg =
+      e && typeof e === "object" && e.message
+        ? String(e.message)
+        : json
+        ? "Muviin refused the request."
+        : "Muviin answered HTTP " + res.status + ".";
+    return { kind: "error", message: msg, httpStatus: res.status };
+  } catch (err: any) {
+    return {
+      kind: "network",
+      message: err && err.name === "AbortError" ? "Muviin took too long to answer." : "Could not reach Muviin.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function muviinReady(): boolean {
+  return !!process.env.MUVIIN_DATA_API_KEY;
+}
+
+export type MuviinNetwork = { networkId: number; name: string };
+export type MuviinBundle = {
+  bundleId: number;
+  type: string;
+  bundle: string;
+  price: number;
+  maxPrice: number | null;
+  isFlexi: boolean;
+  validity: string;
+  available: boolean;
+  popular: boolean;
+};
+
+export async function muviinNetworks(): Promise<{ ok: true; networks: MuviinNetwork[] } | { ok: false; message: string }> {
+  const r = await call({ func: "GetDataNetworks" });
+  if (r.kind !== "ok") return { ok: false, message: r.message };
+  const d = r.data;
+  const list: any[] = Array.isArray(d) ? d : Array.isArray(d && d.networks) ? d.networks : [];
+  return {
+    ok: true,
+    networks: list.map((n) => ({
+      networkId: Number(n.networkId ?? n.id),
+      name: String(n.name ?? n.network ?? n.networkName ?? "Network " + (n.networkId ?? n.id)),
+    })),
+  };
+}
+
+export async function muviinBundles(networkId: number): Promise<{ ok: true; bundles: MuviinBundle[] } | { ok: false; message: string }> {
+  const r = await call({ func: "GetDataBundles", networkId: Number(networkId) });
+  if (r.kind !== "ok") return { ok: false, message: r.message };
+  const list: any[] = (r.data && Array.isArray(r.data.bundles) ? r.data.bundles : Array.isArray(r.data) ? r.data : []) || [];
+  return {
+    ok: true,
+    bundles: list.map((b) => ({
+      bundleId: Number(b.bundleId),
+      type: String(b.type || ""),
+      bundle: String(b.bundle || ""),
+      price: Number(b.price || 0),
+      maxPrice: b.maxPrice === null || b.maxPrice === undefined ? null : Number(b.maxPrice),
+      isFlexi: !!b.isFlexi,
+      validity: String(b.validity || ""),
+      available: b.available !== false,
+      popular: !!b.popular,
+    })),
+  };
+}
+
+export async function muviinBalance(): Promise<{ ok: true; balance: number } | { ok: false; message: string }> {
+  const r = await call({ func: "GetAccountBalance" }, 8000);
+  if (r.kind !== "ok") return { ok: false, message: r.message };
+  return { ok: true, balance: Number((r.data && r.data.balance) || 0) };
+}
+
+// outcome: "sent" (accepted, taken from the Muviin balance),
+// "rejected" (Muviin clearly refused: NOT placed), "unknown" (cannot tell: never auto-retry)
+export async function muviinBuyData(p: { bundleId: number; phone: string; extRef: string }) {
+  const r = await call({ func: "BuyData", bundleId: Number(p.bundleId), phone: p.phone, extRef: p.extRef }, 20000);
+  if (r.kind === "ok") {
+    const st = String((r.data && r.data.dataStatus) || "pending");
+    return { outcome: "sent" as const, id: p.extRef, status: st.toUpperCase() };
+  }
+  if (r.kind === "error" && r.httpStatus < 500) {
+    return { outcome: "rejected" as const, message: "Muviin: " + r.message };
+  }
+  return { outcome: "unknown" as const, message: "Muviin: " + r.message };
+}
+
+export async function muviinGetStatus(extRef: string): Promise<{ ok: true; status: string } | { ok: false; message: string }> {
+  const r = await call({ func: "GetDataStatus", extRef }, 10000);
+  if (r.kind !== "ok") return { ok: false, message: r.message };
+  return { ok: true, status: String((r.data && r.data.status) || "pending").toUpperCase() };
+}
+
+export function mapMuviinStatus(s: any): "completed" | "failed" | "pending" {
+  const t = String(s || "").toLowerCase();
+  if (t === "success" || t === "successful" || t === "delivered" || t === "completed") return "completed";
+  if (t === "failed" || t === "reversed" || t === "refunded" || t === "cancelled") return "failed";
+  return "pending";
+}
+
+// "1.2GB" -> 1.2 ; "500MB" -> 0.5
+export function bundleSizeGb(name: string): number {
+  const m = String(name || "").match(/(\d+(?:\.\d+)?)\s*(gb|mb)/i);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return m[2].toLowerCase() === "mb" ? Math.round((n / 1024) * 100) / 100 : n;
+}
+
+// END OF FILE
+     
