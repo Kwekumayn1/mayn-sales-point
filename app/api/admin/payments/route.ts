@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { payswitchReady, payswitchStatus, forgetProviderCache, activeProvider } from "@/lib/payments/payswitch";
+import { payswitchReady, payswitchStatus, forgetProviderCache, activeProvider, providerKey } from "@/lib/payments/payswitch";
 import { checkTransaction } from "@/lib/payments/payswitch-confirm";
 
 export const dynamic = "force-dynamic";
@@ -41,33 +41,41 @@ export async function POST(request: Request) {
 
   if (action === "get") {
     forgetProviderCache();
-    const { data } = await admin.from("msp_settings").select("value").eq("key", "payment_provider").maybeSingle();
     const { data: recent } = await admin
       .from("payswitch_tx")
       .select("transaction_id, reference, kind, amount, payer, status, created_at")
       .order("created_at", { ascending: false })
       .limit(15);
     return NextResponse.json({
-      chosen: (data && data.value) || "moolre",
-      active: await activeProvider(),
+      // Which provider each channel uses right now
+      web: await activeProvider("web"),
+      ussd: await activeProvider("ussd"),
       ready: payswitchReady(),
       setup: setup(),
       recent: recent || [],
     });
   }
 
+  // Set the provider for web payments and/or USSD prompts:
+  // { web: "moolre" | "payswitch", ussd: "moolre" | "payswitch" } (either may be left out)
   if (action === "set") {
-    const want = body.provider === "payswitch" ? "payswitch" : "moolre";
-    if (want === "payswitch" && !payswitchReady()) {
-      return NextResponse.json(
-        { error: "Add PAYSWITCH_MERCHANT_ID, PAYSWITCH_API_USER and PAYSWITCH_API_KEY in Vercel first, then redeploy." },
-        { status: 400 }
-      );
+    const rows: { key: string; value: string }[] = [];
+    for (const ch of ["web", "ussd"] as const) {
+      if (body[ch] === undefined) continue;
+      const want = body[ch] === "payswitch" ? "payswitch" : "moolre";
+      if (want === "payswitch" && !payswitchReady()) {
+        return NextResponse.json(
+          { error: "Add PAYSWITCH_MERCHANT_ID, PAYSWITCH_API_USER and PAYSWITCH_API_KEY in Vercel first, then redeploy." },
+          { status: 400 }
+        );
+      }
+      rows.push({ key: providerKey(ch), value: want });
     }
-    const { error } = await admin.from("msp_settings").upsert({ key: "payment_provider", value: want }, { onConflict: "key" });
+    if (rows.length === 0) return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
+    const { error } = await admin.from("msp_settings").upsert(rows, { onConflict: "key" });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     forgetProviderCache();
-    return NextResponse.json({ ok: true, chosen: want });
+    return NextResponse.json({ ok: true, web: await activeProvider("web"), ussd: await activeProvider("ussd") });
   }
 
   // Are the PaySwitch keys accepted? Asks for a transaction that does not exist.
