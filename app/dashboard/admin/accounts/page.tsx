@@ -124,6 +124,9 @@ export default function AccountsPage() {
                       : a.team_role === "seller"
                       ? "Team seller | Manager: " +
                         (a.team_upline ? (a.team_upline.name || "Unknown") + " (ID " + a.team_upline.vendor_id + ")" : "Unknown")
+                      : a.team_role === "affiliate"
+                      ? "Affiliate | Recruited by: " +
+                        (a.team_upline ? (a.team_upline.name || "Unknown") + " (ID " + a.team_upline.vendor_id + ")" : "Unknown")
                       : "Level " +
                         a.level +
                         " vendor" +
