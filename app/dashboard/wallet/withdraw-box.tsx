@@ -4,9 +4,9 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 const MOMO_NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
-const CEDI = "GHS ";
+const CEDI = "GH\u20B5";
 
-export default function WithdrawBox(props: { withdrawals: any[]; onChange: () => void }) {
+export default function WithdrawBox(props: { withdrawals: any[]; onChange: () => void; available?: number }) {
   const [wAmount, setWAmount] = useState("");
   const [wNetwork, setWNetwork] = useState(MOMO_NETWORKS[0]);
   const [wNumber, setWNumber] = useState("");
@@ -49,30 +49,49 @@ export default function WithdrawBox(props: { withdrawals: any[]; onChange: () =>
     props.onChange();
   }
 
-  const box = "mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo";
+  const box = "mt-1 w-full rounded-xl border-2 border-line bg-white px-3 py-3 text-base font-bold outline-none focus:border-gold";
+  const avail = Number(props.available || 0);
+  const chip = (st: string) =>
+    st === "paid"
+      ? "bg-green-100 text-leaf"
+      : st === "rejected" || st === "failed"
+      ? "bg-red-100 text-red-700"
+      : "bg-amber-100 text-amber-800";
 
   return (
-    <div className="mt-8 border border-line bg-white p-6">
-      <h2 className="font-display text-lg text-indigo">Withdraw Profit</h2>
-      <form onSubmit={submit} className="mt-4 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="text-sm font-medium">Amount (GHS)</label>
+    <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-line">
+      <h2 className="text-lg font-black text-ink">Withdraw profit to Mobile Money</h2>
+      <p className="mt-1 text-sm text-ink/60">
+        Available: <b className="text-leaf">{CEDI} {avail.toFixed(2)}</b>. The money is held until the admin pays it.
+      </p>
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <div>
+          <label className="text-sm font-extrabold text-ink">Amount</label>
+          <div className="mt-1 flex items-center rounded-2xl border-2 border-ink bg-white px-4 focus-within:border-gold">
+            <span className="text-xl font-black text-ink/50">{CEDI}</span>
             <input
               required
               inputMode="decimal"
+              placeholder="0.00"
               value={wAmount}
               onChange={(e: any) => setWAmount(e.target.value)}
-              className={box}
+              className="w-full bg-transparent px-2 py-3 text-2xl font-black text-ink outline-none placeholder:text-ink/30"
             />
+            {avail > 0 && (
+              <button
+                type="button"
+                onClick={() => setWAmount((Math.floor(avail * 100) / 100).toFixed(2))}
+                className="shrink-0 rounded-pill bg-paper px-3 py-1 text-xs font-bold text-ink ring-1 ring-line"
+              >
+                All
+              </button>
+            )}
           </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="text-sm font-medium">Network</label>
-            <select
-              value={wNetwork}
-              onChange={(e: any) => setWNetwork(e.target.value)}
-              className={box}
-            >
+            <label className="text-sm font-extrabold text-ink">Network</label>
+            <select value={wNetwork} onChange={(e: any) => setWNetwork(e.target.value)} className={box}>
               {MOMO_NETWORKS.map((n: string) => (
                 <option key={n} value={n}>
                   {n}
@@ -80,47 +99,54 @@ export default function WithdrawBox(props: { withdrawals: any[]; onChange: () =>
               ))}
             </select>
           </div>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="text-sm font-medium">Mobile Money number</label>
+            <label className="text-sm font-extrabold text-ink">Mobile Money number</label>
             <input
               required
+              inputMode="tel"
+              placeholder="e.g. 0241234567"
               value={wNumber}
               onChange={(e: any) => setWNumber(e.target.value)}
               className={box}
             />
           </div>
-          <div>
-            <label className="text-sm font-medium">Account name (optional)</label>
-            <input
-              value={wName}
-              onChange={(e: any) => setWName(e.target.value)}
-              className={box}
-            />
-          </div>
         </div>
-        {wError && <p className="text-sm text-red-600">{wError}</p>}
-        {wMessage && <p className="text-sm text-leaf">{wMessage}</p>}
+        <div>
+          <label className="text-sm font-extrabold text-ink">Account name (optional)</label>
+          <input value={wName} onChange={(e: any) => setWName(e.target.value)} className={box} />
+        </div>
+        {wError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{wError}</p>}
+        {wMessage && <p className="rounded-xl bg-green-50 px-3 py-2 text-sm font-bold text-leaf">{wMessage}</p>}
         <button
           type="submit"
           disabled={wSubmitting}
-          className="rounded-pill bg-gold px-6 py-2 text-sm font-medium text-indigo hover:bg-gold-dark disabled:opacity-60"
+          className="w-full rounded-pill bg-leaf py-4 text-base font-extrabold text-white shadow disabled:opacity-60"
         >
           {wSubmitting ? "Requesting..." : "Request withdrawal"}
         </button>
       </form>
 
       {props.withdrawals.length > 0 && (
-        <div className="mt-6 divide-y divide-line border-t border-line">
-          {props.withdrawals.map((w: any) => (
-            <div key={w.id} className="flex items-center justify-between py-2 text-sm">
-              <span>
-                {CEDI}{Number(w.amount).toFixed(2)} {" - "} {w.momo_network} {w.momo_number}
-              </span>
-              <span className="text-ink/50">{String(w.status).replace(/_/g, " ")}</span>
-            </div>
-          ))}
+        <div className="mt-5">
+          <p className="text-xs font-black uppercase tracking-wide text-ink/50">Your withdrawals</p>
+          <div className="mt-1 divide-y divide-line/70 rounded-2xl ring-1 ring-line">
+            {props.withdrawals.map((w: any) => (
+              <div key={w.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="font-bold">
+                    {CEDI}
+                    {Number(w.amount).toFixed(2)}
+                  </p>
+                  <p className="truncate text-[11px] text-ink/50">
+                    {w.momo_network} {w.momo_number} | {new Date(w.created_at).toLocaleDateString("en-GB")}
+                  </p>
+                </div>
+                <span className={"shrink-0 rounded-pill px-3 py-1 text-xs font-bold " + chip(String(w.status))}>
+                  {String(w.status).replace(/_/g, " ")}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
