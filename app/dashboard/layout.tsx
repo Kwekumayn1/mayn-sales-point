@@ -8,6 +8,7 @@ import { useManualNotice, ManualBanner, MaynTVButton } from "./manual-notice";
 import UssdWidget from "./ussd-widget";
 import LogoutButton from "./logout-button";
 import { NavIcon, WalletChip, useWalletBalance } from "./nav-icons";
+import ManagerEarnings from "./manager-earnings";
 
 type Item = { href: string; label: string };
 
@@ -330,6 +331,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <ManualBanner notice={notice} />
         {!gameScreen && <MaynTVButton notice={notice} pathname={pathname} />}
         <UssdWidget hidden={!ready || isManager || gameScreen} pathname={pathname} />
+        <ManagerEarnings hidden={!ready || !isManager || gameScreen} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
