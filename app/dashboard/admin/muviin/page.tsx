@@ -190,6 +190,11 @@ export default function InstantDataAdminPage() {
 
           <h2 className="mt-6 text-lg font-black">1. Pick a network</h2>
           {info.networksError && <p className="mt-1 text-sm text-red-600">{info.networksError}</p>}
+          {info.ready && !info.networksError && info.networks.length === 0 && (
+            <p className="mt-1 break-all text-xs text-ink/60">
+              Muviin sent no networks. Their answer: {info.networksRaw || "(empty)"}
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
             {info.networks.map((n: any) => (
               <button

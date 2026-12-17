@@ -69,6 +69,7 @@ export async function POST(request: Request) {
       balanceError: (bal as any).ok ? "" : (bal as any).message,
       networks: (nets as any).ok ? (nets as any).networks : [],
       networksError: (nets as any).ok ? "" : (nets as any).message,
+      networksRaw: (nets as any).ok && (nets as any).networks.length === 0 ? (nets as any).raw : "",
       categories: cats.data || [],
       links: rows.map((r) => ({
         ...r,

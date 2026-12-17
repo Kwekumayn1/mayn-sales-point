@@ -69,24 +69,51 @@ export type MuviinBundle = {
   popular: boolean;
 };
 
-export async function muviinNetworks(): Promise<{ ok: true; networks: MuviinNetwork[] } | { ok: false; message: string }> {
+// Finds the list inside Muviin's answer, whatever it is called
+function findList(d: any, depth = 0): any[] {
+  if (Array.isArray(d)) return d;
+  if (!d || typeof d !== "object" || depth > 3) return [];
+  for (const k of Object.keys(d)) {
+    const found = findList(d[k], depth + 1);
+    if (found.length) return found;
+  }
+  return [];
+}
+const pick = (o: any, keys: string[]) => {
+  for (const k of keys) if (o && o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k];
+  return undefined;
+};
+
+export async function muviinNetworks(): Promise<
+  { ok: true; networks: MuviinNetwork[]; raw: string } | { ok: false; message: string }
+> {
   const r = await call({ func: "GetDataNetworks" });
   if (r.kind !== "ok") return { ok: false, message: r.message };
-  const d = r.data;
-  const list: any[] = Array.isArray(d) ? d : Array.isArray(d && d.networks) ? d.networks : [];
-  return {
-    ok: true,
-    networks: list.map((n) => ({
-      networkId: Number(n.networkId ?? n.id),
-      name: String(n.name ?? n.network ?? n.networkName ?? "Network " + (n.networkId ?? n.id)),
-    })),
-  };
+  const raw = JSON.stringify(r.data ?? null).slice(0, 600);
+  console.log("muviin GetDataNetworks answer:", raw);
+  let list: any[] = findList(r.data);
+  // Also accept { "3": "MTN", "4": "Telecel" } style answers
+  if (list.length === 0 && r.data && typeof r.data === "object") {
+    list = Object.keys(r.data)
+      .filter((k) => /^\d+$/.test(k))
+      .map((k) => ({ networkId: Number(k), name: String(r.data[k]) }));
+  }
+  const networks = list
+    .map((n: any) => {
+      if (typeof n !== "object") return null;
+      const id = Number(pick(n, ["networkId", "network_id", "networkID", "NetworkId", "id", "ID"]));
+      const name = pick(n, ["name", "networkName", "network_name", "network", "title", "label", "Name"]);
+      return id ? { networkId: id, name: String(name ?? "Network " + id) } : null;
+    })
+    .filter(Boolean) as MuviinNetwork[];
+  return { ok: true, networks, raw };
 }
 
 export async function muviinBundles(networkId: number): Promise<{ ok: true; bundles: MuviinBundle[] } | { ok: false; message: string }> {
   const r = await call({ func: "GetDataBundles", networkId: Number(networkId) });
   if (r.kind !== "ok") return { ok: false, message: r.message };
-  const list: any[] = (r.data && Array.isArray(r.data.bundles) ? r.data.bundles : Array.isArray(r.data) ? r.data : []) || [];
+  if (findList(r.data).length === 0) console.log("muviin GetDataBundles answer:", JSON.stringify(r.data ?? null).slice(0, 600));
+  const list: any[] = findList(r.data);
   return {
     ok: true,
     bundles: list.map((b) => ({
@@ -106,7 +133,13 @@ export async function muviinBundles(networkId: number): Promise<{ ok: true; bund
 export async function muviinBalance(): Promise<{ ok: true; balance: number } | { ok: false; message: string }> {
   const r = await call({ func: "GetAccountBalance" }, 8000);
   if (r.kind !== "ok") return { ok: false, message: r.message };
-  return { ok: true, balance: Number((r.data && r.data.balance) || 0) };
+  console.log("muviin GetAccountBalance answer:", JSON.stringify(r.data ?? null).slice(0, 300));
+  const d = r.data;
+  const v =
+    typeof d === "number" || typeof d === "string"
+      ? d
+      : pick(d, ["balance", "walletBalance", "wallet_balance", "accountBalance", "amount", "Balance"]);
+  return { ok: true, balance: Number(String(v ?? 0).replace(/[^0-9.\-]/g, "")) || 0 };
 }
 
 // outcome: "sent" (accepted, taken from the Muviin balance),
