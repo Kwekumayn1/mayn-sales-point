@@ -78,8 +78,11 @@ export default function TeamPricesPage() {
         <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Team manager</p>
         <h1 className="text-2xl font-bold">Team prices</h1>
         <p className="mt-1 text-sm text-ink/60">
-          Your price is what your sellers buy at. Pick any price inside the range the admin allows. You earn your price
-          minus your cost on every sale your sellers make. Your sellers can sell higher, never lower than your price.
+          Your price is what your sellers buy at. You earn your price minus your cost on every sale your sellers make.
+        </p>
+        <p className="mt-2 rounded-xl border-2 border-gold bg-paper p-3 text-sm">
+          <b>You start at the top of the range</b> on every package, so you earn the full profit even if you never set a
+          price. You can lower or raise it here, as long as it stays inside the range the admin allows.
         </p>
       </div>
 
