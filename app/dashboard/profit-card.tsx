@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import CountUp from "./count-up";
 
 const MOMO_NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
 const money = (n: number) => "GHS " + Number(n).toFixed(2);
@@ -72,16 +73,18 @@ export default function ProfitCard(props: {
     <div className="mt-6 grid gap-4 sm:grid-cols-2">
       {/* Profit wallet */}
       <div
-        className="relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #ff2a40 0%, #e5172f 45%, #a8001a 100%)" }}
+        className="msp-rise msp-lift relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
+        style={{ backgroundImage: "linear-gradient(135deg, #ff2a40 0%, #e5172f 45%, #a8001a 100%)", animationDelay: "60ms" }}
       >
-        <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
-        <div className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/5" />
+        <div className="msp-drift absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
+        <div className="msp-drift-slow absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/5" />
         <div className="relative">
           <p className="text-xs font-semibold uppercase tracking-wide text-white/70">
             Profit wallet
           </p>
-          <p className="mt-2 font-display text-3xl">{money(props.profit)}</p>
+          <p className="mt-2 font-display text-3xl">
+            <CountUp value={props.profit} decimals={2} prefix="GHS " />
+          </p>
           {typeof props.earnedMonth === "number" && (
             <p className="mt-1 text-xs text-white/75">
               Earned this month: {money(props.earnedMonth)}
@@ -109,11 +112,11 @@ export default function ProfitCard(props: {
 
       {/* Purchase wallet */}
       <div
-        className="relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #2B2B33 0%, #111827 100%)" }}
+        className="msp-rise msp-lift relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
+        style={{ backgroundImage: "linear-gradient(135deg, #2B2B33 0%, #111827 100%)", animationDelay: "140ms" }}
       >
         <div
-          className="absolute -right-8 -top-8 h-32 w-32 rounded-full"
+          className="msp-drift absolute -right-8 -top-8 h-32 w-32 rounded-full"
           style={{ background: "rgba(252, 209, 22, 0.12)" }}
         />
         <div className="relative">
@@ -121,7 +124,7 @@ export default function ProfitCard(props: {
             Purchase wallet
           </p>
           <p className="mt-2 font-display text-3xl" style={{ color: "#FF6B78" }}>
-            {money(props.purchase)}
+            <CountUp value={props.purchase} decimals={2} prefix="GHS " />
           </p>
           <p className="mt-1 text-xs text-white/60">
             Pays for customer orders, SMS units and USSD sessions

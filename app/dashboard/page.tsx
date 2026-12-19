@@ -5,6 +5,7 @@ import ProfitCard from "./profit-card";
 import CopyButton from "./copy-button";
 import AdminOverview from "./admin-overview";
 import { NavIcon } from "./nav-icons";
+import CountUp from "./count-up";
 
 // Kente-style stripe in the colours of the Ghana flag
 const KENTE =
@@ -66,8 +67,8 @@ function ActionGrid(props: { actions: Action[] }) {
           <Link
             key={a.href}
             href={a.href}
-            className="flex flex-col items-center rounded-2xl px-2 py-4 text-center shadow-sm transition active:scale-95"
-            style={{ background: t.bg, border: "1px solid " + t.border }}
+            className="msp-rise msp-lift flex flex-col items-center rounded-2xl px-2 py-4 text-center shadow-sm"
+            style={{ background: t.bg, border: "1px solid " + t.border, animationDelay: 120 + i * 45 + "ms" }}
           >
             <NavIcon href={a.href} active={false} />
             <span className="mt-2 text-[12px] font-extrabold leading-tight text-ink">{a.label}</span>
@@ -204,21 +205,23 @@ export default async function DashboardPage() {
     isAdmin || level === 1 ? VENDOR_ACTIONS.concat(LEVEL1_ACTIONS) : VENDOR_ACTIONS;
 
   const stats = [
-    { label: isAdmin ? "Orders today (all)" : "Orders today", value: ordersToday.toLocaleString(), color: "#E5172F" },
-    { label: isAdmin ? "Paid today (all)" : "Paid orders", value: paidOrders.toLocaleString(), color: "#0E9F6E" },
-    { label: "SMS units left", value: smsUnits.toLocaleString(), color: "#16161B" },
-    { label: "USSD sessions left", value: ussdSessions.toLocaleString(), color: "#111827" },
+    { label: isAdmin ? "Orders today (all)" : "Orders today", value: Number(ordersToday) || 0, color: "#E5172F" },
+    { label: isAdmin ? "Paid today (all)" : "Paid orders", value: Number(paidOrders) || 0, color: "#0E9F6E" },
+    { label: "SMS units left", value: Number(smsUnits) || 0, color: "#16161B" },
+    { label: "USSD sessions left", value: Number(ussdSessions) || 0, color: "#111827" },
   ];
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
       {/* Compact profile header */}
       <section
-        className="overflow-hidden rounded-3xl shadow-lg"
+        className="msp-rise relative overflow-hidden rounded-3xl shadow-lg"
         style={{ backgroundImage: "radial-gradient(420px 160px at 0% 0%, rgba(229,23,47,0.5), rgba(229,23,47,0) 70%), linear-gradient(135deg, #0b0b0f 0%, #1c1c23 55%, #3a0a12 100%)" }}
       >
         <div className="h-1.5" style={{ backgroundImage: KENTE }} />
-        <div className="px-4 pb-4 pt-3 text-white">
+        <span className="msp-drift pointer-events-none absolute -right-12 -top-10 h-44 w-44 rounded-full bg-red-500/20 blur-3xl" />
+        <span className="msp-drift-slow pointer-events-none absolute -bottom-16 left-10 h-36 w-36 rounded-full bg-white/10 blur-3xl" />
+        <div className="relative px-4 pb-4 pt-3 text-white">
           <div className="flex items-center gap-3">
             <div
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold"
@@ -289,14 +292,17 @@ export default async function DashboardPage() {
 
       {/* Stats */}
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {stats.map((s) => (
+        {stats.map((s, i) => (
           <div
             key={s.label}
-            className="relative overflow-hidden rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line"
+            className="msp-rise msp-lift relative overflow-hidden rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line"
+            style={{ animationDelay: 80 + i * 70 + "ms" }}
           >
-            <span className="absolute left-0 top-0 h-full w-1.5" style={{ background: s.color }} />
+            <span className="msp-grow absolute left-0 top-0 h-full w-1.5" style={{ background: s.color, animationDelay: 200 + i * 70 + "ms" }} />
             <p className="pl-1 text-[11px] font-bold uppercase tracking-wide text-ink/55">{s.label}</p>
-            <p className="mt-1 pl-1 text-2xl font-black text-ink">{s.value}</p>
+            <p className="mt-1 pl-1 text-2xl font-black text-ink">
+              <CountUp value={s.value} />
+            </p>
           </div>
         ))}
       </div>

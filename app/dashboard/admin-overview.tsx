@@ -2,6 +2,7 @@
 // what needs your attention, each card linking to the page that handles it.
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
+import CountUp from "./count-up";
 
 const CED = "GH\u20B5";
 const PAID = ["paid", "processed", "delivered", "completed"];
@@ -31,6 +32,9 @@ export default async function AdminOverview() {
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
 
+  // Manual top-ups older than 20 minutes expire before counting
+  await db.rpc("msp_expire_topups");
+
   const [today, month, topups, outs, review, unsent, vendors, newToday] = await Promise.all([
     sumOrders(db, dayStart),
     sumOrders(db, monthStart),
@@ -56,8 +60,8 @@ export default async function AdminOverview() {
   const num = (r: any) => (typeof r.count === "number" ? r.count : 0);
 
   const big = [
-    { label: "Sales today", value: CED + " " + today.total.toFixed(2), sub: today.n + " paid orders", href: "/dashboard/admin/order-status" },
-    { label: "Sales this month", value: CED + " " + month.total.toFixed(2), sub: month.n + " paid orders", href: "/dashboard/admin/order-status" },
+    { label: "Sales today", value: today.total, sub: today.n + " paid orders", href: "/dashboard/admin/order-status" },
+    { label: "Sales this month", value: month.total, sub: month.n + " paid orders", href: "/dashboard/admin/order-status" },
   ];
 
   const attention = [
@@ -78,35 +82,49 @@ export default async function AdminOverview() {
       <h2 className="text-lg font-black text-ink">Business today</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {big.map((b, i) => (
-          <Link
-            key={b.label}
-            href={b.href}
-            className={
-              "relative overflow-hidden rounded-3xl p-5 shadow-lg active:scale-[0.99] " +
-              (i === 0 ? "msp-chrome text-white" : "bg-white text-ink ring-1 ring-line")
-            }
-          >
-            <p className={"text-[11px] font-bold uppercase tracking-[0.16em] " + (i === 0 ? "text-red-200" : "text-gold")}>
-              {b.label}
-            </p>
-            <p className="mt-1 text-3xl font-black">{b.value}</p>
-            <p className={"mt-1 text-xs " + (i === 0 ? "text-white/70" : "text-ink/60")}>{b.sub}</p>
-          </Link>
+          <div key={b.label} className="msp-rise" style={{ animationDelay: i * 90 + "ms" }}>
+            <Link
+              href={b.href}
+              className={
+                "msp-lift relative block h-full overflow-hidden rounded-3xl p-5 shadow-lg " +
+                (i === 0 ? "msp-chrome text-white" : "bg-white text-ink ring-1 ring-line")
+              }
+            >
+              {i === 0 && (
+                <span className="msp-drift pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-red-500/25 blur-2xl" />
+              )}
+              <p
+                className={
+                  "relative text-[11px] font-bold uppercase tracking-[0.16em] " + (i === 0 ? "text-red-200" : "text-gold")
+                }
+              >
+                {b.label}
+              </p>
+              <p className="relative mt-1 text-3xl font-black">
+                <CountUp value={b.value} decimals={2} prefix={CED + " "} />
+              </p>
+              <p className={"relative mt-1 text-xs " + (i === 0 ? "text-white/70" : "text-ink/60")}>{b.sub}</p>
+            </Link>
+          </div>
         ))}
       </div>
 
       <h2 className="mt-6 text-lg font-black text-ink">Needs your attention</h2>
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {attention.map((a) => (
+        {attention.map((a, i) => (
           <Link
             key={a.label}
             href={a.href}
             className={
-              "rounded-2xl p-4 shadow-sm active:scale-95 " +
+              "msp-rise msp-lift rounded-2xl p-4 shadow-sm " +
               (a.hot ? "bg-red-50 ring-2 ring-gold" : "bg-white ring-1 ring-line")
             }
+            style={{ animationDelay: 180 + i * 60 + "ms" }}
           >
-            <p className="text-xs font-semibold text-ink/60">{a.label}</p>
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-ink/60">
+              {a.hot && <span className="msp-breathe inline-block h-1.5 w-1.5 rounded-full bg-gold" />}
+              {a.label}
+            </p>
             <p className={"mt-1 text-xl font-black " + (a.hot ? "text-gold" : "text-ink")}>{a.value}</p>
             {a.sub && <p className="text-[11px] text-ink/50">{a.sub}</p>}
             {a.hot && <p className="mt-1 text-[11px] font-bold text-gold">Tap to open {"\u2192"}</p>}

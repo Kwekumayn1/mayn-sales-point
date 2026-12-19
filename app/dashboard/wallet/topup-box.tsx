@@ -1,22 +1,45 @@
 "use client";
 
-import { useState } from "react";
+// Manual top-up: the vendor gets a reference, sends MoMo to the admin, and the
+// admin confirms. A request not confirmed within 20 minutes expires and disappears.
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 const PAY_NUMBER = "0247205450";
 const PAY_NAME = "JO FORD VENTURES";
 const CEDI = "GH\u20B5";
+export const TOPUP_MINUTES = 20;
+
+function startOf(t: any): number {
+  return new Date(t.restored_at || t.created_at).getTime();
+}
+
+// Seconds left before a waiting request expires (0 or less = time is up)
+export function secondsLeft(t: any, now: number): number {
+  return Math.floor((startOf(t) + TOPUP_MINUTES * 60 * 1000 - now) / 1000);
+}
+
+function clock(sec: number): string {
+  const s = Math.max(0, sec);
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
 
 export default function TopupBox(props: { topups: any[]; onChange: () => void }) {
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [fresh, setFresh] = useState<any>(null);
+  const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState("");
+
+  // Ticks every second for the countdowns
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   async function request(e: any) {
     e.preventDefault();
     setError("");
-    setFresh(null);
     const value = Number(amount);
     if (Number.isNaN(value) || 0 >= value) {
       setError("Enter a valid amount.");
@@ -24,27 +47,29 @@ export default function TopupBox(props: { topups: any[]; onChange: () => void })
     }
     const supabase: any = createClient();
     setBusy(true);
-    const { data, error: err } = await supabase.rpc("vendor_request_topup", {
-      p_amount: value,
-    });
+    const { error: err } = await supabase.rpc("vendor_request_topup", { p_amount: value });
     setBusy(false);
     if (err) {
       setError(err.message);
       return;
     }
-    setFresh({ code: data, amount: value });
     setAmount("");
     props.onChange();
   }
 
-  const pending = props.topups.filter((t: any) => t.status === "pending");
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(text);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      setCopied("");
+    }
+  }
 
-  const chip = (st: string) =>
-    st === "confirmed"
-      ? "bg-green-100 text-leaf"
-      : st === "rejected"
-      ? "bg-red-100 text-red-700"
-      : "bg-amber-100 text-amber-800";
+  // Waiting requests still inside their 20 minutes (expired ones vanish)
+  const waiting = props.topups.filter((t: any) => t.status === "pending" && secondsLeft(t, now) > 0);
+  const done = props.topups.filter((t: any) => t.status === "confirmed" || t.status === "rejected").slice(0, 8);
 
   return (
     <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-line">
@@ -54,10 +79,10 @@ export default function TopupBox(props: { topups: any[]; onChange: () => void })
           <b>1.</b> Enter the amount and tap <b>Get my reference</b>.
         </li>
         <li>
-          <b>2.</b> Send exactly that amount to {PAY_NUMBER} ({PAY_NAME}) and type the reference.
+          <b>2.</b> Send exactly that amount to {PAY_NUMBER} ({PAY_NAME}) with the reference.
         </li>
         <li>
-          <b>3.</b> Your wallet is loaded as soon as the admin confirms it.
+          <b>3.</b> The admin confirms it within {TOPUP_MINUTES} minutes, or the request expires.
         </li>
       </ol>
 
@@ -84,48 +109,72 @@ export default function TopupBox(props: { topups: any[]; onChange: () => void })
       </form>
       {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{error}</p>}
 
-      {fresh && (
-        <div className="msp-chrome mt-4 rounded-2xl p-4 text-sm text-white">
-          <p className="text-xs font-bold uppercase tracking-wide text-red-200">Now send the money</p>
-          <p className="mt-2">
-            Amount: <b className="text-lg">{CEDI}{Number(fresh.amount).toFixed(2)}</b> (exactly this)
-          </p>
-          <p>
-            To: <b className="text-lg">{PAY_NUMBER}</b> ({PAY_NAME})
-          </p>
-          <p>
-            Reference: <b className="rounded bg-white/15 px-2 py-0.5 text-xl tracking-wider">{fresh.code}</b>
-          </p>
-          <p className="mt-2 text-xs text-white/70">Type the reference exactly as shown.</p>
-        </div>
-      )}
-
-      {pending.length > 0 && !fresh && (
-        <div className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm ring-1 ring-amber-200">
-          <p className="font-extrabold text-amber-900">Waiting for your payment</p>
-          {pending.map((t: any) => (
-            <p key={t.id} className="mt-1">
-              Send <b>{CEDI}{Number(t.amount).toFixed(2)}</b> to <b>{PAY_NUMBER}</b> ({PAY_NAME}) with reference{" "}
-              <b>{t.momo_reference}</b>
+      {waiting.map((t: any, i: number) => {
+        const left = secondsLeft(t, now);
+        const pct = Math.max(0, Math.min(100, (left / (TOPUP_MINUTES * 60)) * 100));
+        const urgent = left < 5 * 60;
+        return (
+          <div key={t.id} className="msp-rise mt-4" style={{ animationDelay: i * 80 + "ms" }}>
+          <div className="msp-chrome rounded-2xl p-4 text-sm text-white">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-red-200">
+                <span className="msp-breathe inline-block h-2 w-2 rounded-full bg-amber-300" />
+                Waiting for your MoMo
+              </p>
+              <p className={"text-sm font-black tabular-nums " + (urgent ? "text-amber-300" : "text-white")}>
+                {clock(left)}
+              </p>
+            </div>
+            <p className="mt-2">
+              Send <b className="text-lg">{CEDI}{Number(t.amount).toFixed(2)}</b> to <b>{PAY_NUMBER}</b>
             </p>
-          ))}
-        </div>
-      )}
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-white/70">Reference</span>
+              <b className="rounded bg-white/15 px-2 py-0.5 text-xl tracking-wider">{t.momo_reference}</b>
+              <button
+                type="button"
+                onClick={() => copy(String(t.momo_reference))}
+                className="rounded-pill bg-white/15 px-3 py-1 text-xs font-bold"
+              >
+                {copied === t.momo_reference ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15">
+              <div
+                className={"h-full rounded-full transition-all duration-1000 " + (urgent ? "bg-amber-300" : "bg-white/80")}
+                style={{ width: pct + "%" }}
+              />
+            </div>
+            <p className="mt-1 text-[11px] text-white/65">Expires in {clock(left)} if not confirmed.</p>
+          </div>
+          </div>
+        );
+      })}
 
-      {props.topups.length > 0 && (
+      {done.length > 0 && (
         <div className="mt-5">
-          <p className="text-xs font-black uppercase tracking-wide text-ink/50">Your requests</p>
+          <p className="text-xs font-black uppercase tracking-wide text-ink/50">Recent requests</p>
           <div className="mt-1 divide-y divide-line/70 rounded-2xl ring-1 ring-line">
-            {props.topups.map((t: any) => (
+            {done.map((t: any) => (
               <div key={t.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
                 <div>
                   <p className="font-bold">
                     {CEDI}
                     {Number(t.amount).toFixed(2)}
                   </p>
-                  <p className="text-[11px] text-ink/50">{t.momo_reference}</p>
+                  <p className="text-[11px] text-ink/50">
+                    {t.momo_reference} |{" "}
+                    {new Date(t.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  </p>
                 </div>
-                <span className={"rounded-pill px-3 py-1 text-xs font-bold " + chip(String(t.status))}>{t.status}</span>
+                <span
+                  className={
+                    "rounded-pill px-3 py-1 text-xs font-bold " +
+                    (t.status === "confirmed" ? "bg-green-100 text-leaf" : "bg-red-100 text-red-700")
+                  }
+                >
+                  {t.status === "confirmed" ? "Loaded" : "Rejected"}
+                </span>
               </div>
             ))}
           </div>

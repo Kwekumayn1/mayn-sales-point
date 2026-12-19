@@ -1,21 +1,31 @@
 "use client";
 
-// My Wallet: two clear balances (money to sell with, and earnings), then
-// three tabs: Load wallet, Withdraw profit, History.
+// My Wallet: two clear balances (money to sell with, and earnings), a 7-day
+// earnings chart, then three tabs: Load wallet, Withdraw profit, History.
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import TopupBox from "./topup-box";
+import CountUp from "../count-up";
+import TopupBox, { secondsLeft } from "./topup-box";
 import InstantBox from "./instant-box";
 import WithdrawBox from "./withdraw-box";
 
 const CED = "GH\u20B5";
-const money = (n: number) => CED + " " + Number(n || 0).toFixed(2);
 
 type Tab = "load" | "withdraw" | "history";
 type Filter = "all" | "purchase" | "profit" | "team";
 
 const WALLET_NAME: Record<string, string> = { purchase: "Purchase", profit: "Profit", team: "Team" };
+
+// What a wallet line is, for its icon and colour
+function kindOf(t: any): { icon: string; tint: string } {
+  const r = String(t.reason || "");
+  const amt = Number(t.amount);
+  if (/withdraw/i.test(r)) return { icon: "\u2197", tint: "bg-slate-100 text-ink" };
+  if (amt >= 0 && /top.?up|load|instant|deposit|credit/i.test(r)) return { icon: "\u2913", tint: "bg-green-50 text-leaf" };
+  if (amt >= 0) return { icon: "\u2605", tint: "bg-amber-50 text-amber-600" };
+  return { icon: "\u2191", tint: "bg-red-50 text-red-600" };
+}
 
 function dayLabel(t: string) {
   const d = new Date(t);
@@ -57,6 +67,9 @@ export default function WalletPage() {
       return;
     }
 
+    // Manual top-ups older than 20 minutes expire first (needs the top-up SQL step)
+    await supabase.rpc("msp_expire_topups");
+
     const [bal, txns, tps, wds] = await Promise.all([
       supabase.rpc("my_wallet_balances"),
       supabase
@@ -67,9 +80,20 @@ export default function WalletPage() {
         .limit(200),
       supabase
         .from("topup_requests")
-        .select("id, amount, momo_reference, status, created_at")
+        .select("id, amount, momo_reference, status, created_at, restored_at")
         .eq("vendor_id", user.id)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(30)
+        .then(async (r: any) =>
+          r.error
+            ? await supabase
+                .from("topup_requests")
+                .select("id, amount, momo_reference, status, created_at")
+                .eq("vendor_id", user.id)
+                .order("created_at", { ascending: false })
+                .limit(30)
+            : r
+        ),
       supabase
         .from("withdrawal_requests")
         .select("id, amount, momo_network, momo_number, status, created_at")
@@ -111,13 +135,42 @@ export default function WalletPage() {
   }
 
   if (loading) {
-    return <main className="mx-auto max-w-3xl px-4 py-10 text-sm text-ink/60">Loading your wallet...</main>;
+    return (
+      <main className="mx-auto max-w-3xl px-4 pt-4">
+        <div className="h-7 w-32 animate-pulse rounded-lg bg-line" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="h-40 animate-pulse rounded-3xl bg-line/70" />
+          <div className="h-40 animate-pulse rounded-3xl bg-line/50" />
+        </div>
+        <div className="mt-3 h-24 animate-pulse rounded-3xl bg-line/40" />
+      </main>
+    );
   }
 
   const pendingOut = withdrawals
     .filter((w) => !["paid", "rejected", "failed"].includes(String(w.status)))
     .reduce((a, w) => a + Number(w.amount), 0);
-  const pendingIn = topups.filter((t) => t.status === "pending").length;
+  const nowMs = Date.now();
+  const pendingIn = topups.filter((t) => t.status === "pending" && secondsLeft(t, nowMs) > 0).length;
+
+  // Earnings (profit + team) for each of the last 7 days
+  const days: { label: string; total: number }[] = [];
+  for (let k = 6; k >= 0; k--) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - k);
+    const end = d.getTime() + 24 * 3600 * 1000;
+    const total = transactions
+      .filter((t) => t.wallet_type !== "purchase" && Number(t.amount) > 0)
+      .filter((t) => {
+        const x = new Date(t.created_at).getTime();
+        return x >= d.getTime() && x < end;
+      })
+      .reduce((a, t) => a + Number(t.amount), 0);
+    days.push({ label: k === 0 ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short" }), total });
+  }
+  const weekTotal = days.reduce((a, d) => a + d.total, 0);
+  const peak = Math.max(1, ...days.map((d) => d.total));
 
   const shown = transactions.filter((t) => filter === "all" || t.wallet_type === filter).slice(0, 80);
   const groups: { day: string; items: any[] }[] = [];
@@ -146,16 +199,26 @@ export default function WalletPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-4">
-      <h1 className="text-2xl font-black text-ink">My Wallet</h1>
-      <p className="text-sm text-ink/60">Load money to sell with, and cash out what you earn.</p>
+      <div className="msp-rise">
+        <h1 className="text-2xl font-black text-ink">My Wallet</h1>
+        <p className="text-sm text-ink/60">Load money to sell with, and cash out what you earn.</p>
+      </div>
 
       {/* Balances */}
       <section className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div className="msp-chrome relative overflow-hidden rounded-3xl p-5 text-white shadow-xl">
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-red-200">Purchase wallet</p>
-          <p className="mt-1 text-3xl font-black">{money(purchase)}</p>
-          <p className="mt-1 text-xs text-white/70">Money to sell with: Buy for Customer, SMS units and USSD packs.</p>
-          <div className="mt-4 flex gap-2">
+        <div className="msp-rise" style={{ animationDelay: "60ms" }}>
+        <div className="msp-chrome relative h-full overflow-hidden rounded-3xl p-5 text-white shadow-xl">
+          <span className="msp-drift pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-red-500/25 blur-2xl" />
+          <span className="msp-drift-slow pointer-events-none absolute -bottom-14 left-6 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
+          <p className="relative flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-red-200">
+            <span className="msp-breathe inline-block h-1.5 w-1.5 rounded-full bg-red-300" />
+            Purchase wallet
+          </p>
+          <p className="relative mt-1 text-3xl font-black">
+            <CountUp value={purchase} decimals={2} prefix={CED + " "} />
+          </p>
+          <p className="relative mt-1 text-xs text-white/70">Money to sell with: Buy for Customer, SMS units and USSD packs.</p>
+          <div className="relative mt-4 flex gap-2">
             <button
               onClick={() => setTab("load")}
               className="rounded-pill bg-gold px-4 py-2 text-xs font-extrabold text-white shadow"
@@ -167,12 +230,17 @@ export default function WalletPage() {
             </Link>
           </div>
         </div>
-        <div className="relative overflow-hidden rounded-3xl bg-white p-5 shadow-xl ring-1 ring-line">
+        </div>
+        <div className="msp-rise" style={{ animationDelay: "140ms" }}>
+        <div className="relative h-full overflow-hidden rounded-3xl bg-white p-5 shadow-xl ring-1 ring-line">
           <div className="absolute inset-x-0 top-0 h-1.5 bg-leaf" />
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-leaf">Profit wallet</p>
-          <p className="mt-1 text-3xl font-black text-ink">{money(profit)}</p>
-          <p className="mt-1 text-xs text-ink/60">Your earnings from sales. Ready to withdraw to Mobile Money.</p>
-          <div className="mt-4 flex gap-2">
+          <span className="msp-drift-slow pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-green-200/40 blur-2xl" />
+          <p className="relative text-[11px] font-bold uppercase tracking-[0.16em] text-leaf">Profit wallet</p>
+          <p className="relative mt-1 text-3xl font-black text-ink">
+            <CountUp value={profit} decimals={2} prefix={CED + " "} />
+          </p>
+          <p className="relative mt-1 text-xs text-ink/60">Your earnings from sales. Ready to withdraw to Mobile Money.</p>
+          <div className="relative mt-4 flex gap-2">
             <button
               onClick={() => setTab("withdraw")}
               className="rounded-pill bg-leaf px-4 py-2 text-xs font-extrabold text-white shadow"
@@ -181,21 +249,54 @@ export default function WalletPage() {
             </button>
           </div>
         </div>
+        </div>
       </section>
 
       {/* Small figures */}
       <section className="mt-3 grid grid-cols-3 gap-2">
-        <div className="rounded-2xl bg-white p-3 ring-1 ring-line">
-          <p className="text-[11px] text-ink/55">Earned this month</p>
-          <p className="text-base font-black text-leaf">{money(monthEarned)}</p>
+        {[
+          { label: "Earned this month", node: <CountUp value={monthEarned} decimals={2} prefix={CED + " "} />, cls: "text-leaf" },
+          { label: "Withdrawals waiting", node: <CountUp value={pendingOut} decimals={2} prefix={CED + " "} />, cls: "text-ink" },
+          team > 0
+            ? { label: "Team wallet", node: <CountUp value={team} decimals={2} prefix={CED + " "} />, cls: "text-ink" }
+            : { label: "Top-ups waiting", node: <CountUp value={pendingIn} />, cls: pendingIn > 0 ? "text-amber-600" : "text-ink" },
+        ].map((f, i) => (
+          <div
+            key={f.label}
+            className="msp-rise msp-lift rounded-2xl bg-white p-3 ring-1 ring-line"
+            style={{ animationDelay: 200 + i * 70 + "ms" }}
+          >
+            <p className="text-[11px] text-ink/55">{f.label}</p>
+            <p className={"text-base font-black " + f.cls}>{f.node}</p>
+          </div>
+        ))}
+      </section>
+
+      {/* Earnings, last 7 days */}
+      <section className="msp-rise mt-3 rounded-3xl bg-white p-4 ring-1 ring-line" style={{ animationDelay: "380ms" }}>
+        <div className="flex items-baseline justify-between">
+          <p className="text-sm font-black text-ink">Earnings, last 7 days</p>
+          <p className="text-sm font-black text-leaf">
+            <CountUp value={weekTotal} decimals={2} prefix={CED + " "} />
+          </p>
         </div>
-        <div className="rounded-2xl bg-white p-3 ring-1 ring-line">
-          <p className="text-[11px] text-ink/55">Withdrawals waiting</p>
-          <p className="text-base font-black text-ink">{money(pendingOut)}</p>
+        <div className="mt-3 flex h-24 items-end gap-2">
+          {days.map((d, i) => (
+            <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+              <div
+                className={"msp-grow w-full rounded-t-lg " + (i === 6 ? "bg-leaf" : "bg-leaf/35")}
+                style={{ height: Math.max(4, (d.total / peak) * 100) + "%", animationDelay: 450 + i * 60 + "ms" }}
+                title={CED + " " + d.total.toFixed(2)}
+              />
+            </div>
+          ))}
         </div>
-        <div className="rounded-2xl bg-white p-3 ring-1 ring-line">
-          <p className="text-[11px] text-ink/55">{team > 0 ? "Team wallet" : "Top-ups waiting"}</p>
-          <p className="text-base font-black text-ink">{team > 0 ? money(team) : pendingIn}</p>
+        <div className="mt-1 flex gap-2">
+          {days.map((d, i) => (
+            <p key={i} className={"flex-1 text-center text-[10px] " + (i === 6 ? "font-black text-ink" : "text-ink/50")}>
+              {d.label}
+            </p>
+          ))}
         </div>
       </section>
 
@@ -265,18 +366,20 @@ export default function WalletPage() {
             <div key={g.day} className="mt-4">
               <p className="text-xs font-black uppercase tracking-wide text-ink/50">{g.day}</p>
               <div className="mt-1 divide-y divide-line/70 overflow-hidden rounded-2xl bg-white ring-1 ring-line">
-                {g.items.map((t: any) => {
+                {g.items.map((t: any, i: number) => {
                   const amt = Number(t.amount);
                   const plus = amt >= 0;
+                  const k = kindOf(t);
                   return (
-                    <div key={t.id} className="flex items-center gap-3 px-3 py-3">
+                    <div
+                      key={t.id}
+                      className="msp-rise flex items-center gap-3 px-3 py-3"
+                      style={{ animationDelay: Math.min(i, 10) * 40 + "ms" }}
+                    >
                       <span
-                        className={
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-black " +
-                          (plus ? "bg-green-50 text-leaf" : "bg-red-50 text-red-600")
-                        }
+                        className={"flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-black " + k.tint}
                       >
-                        {plus ? "\u2193" : "\u2191"}
+                        {k.icon}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-ink">{t.reason}</p>

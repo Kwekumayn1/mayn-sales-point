@@ -140,6 +140,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const supabase: any = createClient();
     let stop = false;
     async function check() {
+      // Manual top-ups older than 20 minutes expire before counting
+      await supabase.rpc("msp_expire_topups");
       const t = await supabase
         .from("topup_requests")
         .select("id", { count: "exact", head: true })

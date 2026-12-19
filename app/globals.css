@@ -267,6 +267,41 @@ body > div > main:not(.msp) {
   animation: msp-tv-bob 2.6s ease-in-out infinite;
 }
 
+/* ----- Serene motion (calm, slow; off when the phone asks for less motion) ----- */
+@keyframes msp-rise {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: none; }
+}
+.msp-rise { animation: msp-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes msp-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+.msp-float { animation: msp-float 6s ease-in-out infinite; }
+@keyframes msp-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-14px, 10px, 0) scale(1.12); }
+}
+.msp-drift { animation: msp-drift 11s ease-in-out infinite; }
+.msp-drift-slow { animation: msp-drift 16s ease-in-out infinite reverse; }
+@keyframes msp-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+.msp-breathe { animation: msp-breathe 2.4s ease-in-out infinite; }
+@keyframes msp-grow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+.msp-grow { transform-origin: bottom; animation: msp-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes msp-fill {
+  from { transform: scaleX(0); }
+}
+.msp-fill { transform-origin: left; animation: msp-fill 1s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.msp-lift { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+.msp-lift:hover { transform: translateY(-2px); }
+.msp-lift:active { transform: scale(0.97); }
+
 /* Christmas badge: gentle swing */
 @keyframes msp-xmas-swing {
   0%, 100% { transform: rotate(-6deg); }
