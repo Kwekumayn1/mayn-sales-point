@@ -2,7 +2,7 @@
 // Used when the admin picks Paystack on the "Payment provider" page.
 //
 // Vercel setting (never put it in code or chat):
-//   PAYSTACK_SECRET_KEY  (sk_live_... for real money, sk_test_... for testing)
+//   PAYSTACK_SECRET_KEY or PAYSTACK_LIVE_SECRET_KEY  (sk_live_... for real money, sk_test_... for testing)
 // Optional:
 //   PAYSTACK_EMAIL_DOMAIN  domain for the stand-in email Paystack requires when a
 //                          customer has no email (USSD). Default: the site's own domain.
@@ -13,8 +13,10 @@ import crypto from "crypto";
 
 const BASE = "https://api.paystack.co";
 
+// Accepts either name in Vercel: PAYSTACK_SECRET_KEY or PAYSTACK_LIVE_SECRET_KEY
 function secret(): string {
-  return String(process.env.PAYSTACK_SECRET_KEY || "").trim().replace(/^["']|["']$/g, "").trim();
+  const raw = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_LIVE_SECRET_KEY || "";
+  return String(raw).trim().replace(/^["']|["']$/g, "").trim();
 }
 
 export function paystackReady(): boolean {

@@ -194,7 +194,7 @@ export default function PaymentProviderPage() {
           <div className="mt-5 rounded-2xl border border-line bg-white p-4">
             <p className="text-sm font-bold text-ink">Paystack setup in Vercel</p>
             <ul className="mt-2 space-y-1">
-              <Tick ok={!!s.paystackKey} label="PAYSTACK_SECRET_KEY" />
+              <Tick ok={!!s.paystackKey} label="PAYSTACK_SECRET_KEY (or PAYSTACK_LIVE_SECRET_KEY)" />
               <Tick ok={!!s.site} label="SITE_URL" />
             </ul>
             <p className="mt-2 text-xs text-ink/60">

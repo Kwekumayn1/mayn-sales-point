@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       if (body[ch] === undefined) continue;
       const want = body[ch] === "payswitch" ? "payswitch" : body[ch] === "paystack" ? "paystack" : "moolre";
       if (want === "paystack" && !paystackReady()) {
-        return NextResponse.json({ error: "Add PAYSTACK_SECRET_KEY in Vercel first, then redeploy." }, { status: 400 });
+        return NextResponse.json({ error: "Add PAYSTACK_SECRET_KEY (or PAYSTACK_LIVE_SECRET_KEY) in Vercel first, then redeploy." }, { status: 400 });
       }
       if (want === "payswitch" && !payswitchReady()) {
         return NextResponse.json(
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
 
   // Is the Paystack secret key accepted? (reads your balance, changes nothing)
   if (action === "test_paystack") {
-    if (!paystackReady()) return NextResponse.json({ error: "PAYSTACK_SECRET_KEY is missing in Vercel." }, { status: 400 });
+    if (!paystackReady()) return NextResponse.json({ error: "PAYSTACK_SECRET_KEY (or PAYSTACK_LIVE_SECRET_KEY) is missing in Vercel." }, { status: 400 });
     return NextResponse.json(await paystackKeyTest());
   }
 
