@@ -77,13 +77,29 @@ function statusUrl(id: string) {
       : "https://prod.theteller.net/v1.1/users/transactions/{id}/status");
   return t.replace("{id}", id);
 }
+// Vercel values without stray spaces, quotes or line breaks from copy-paste
+function env(name: string): string {
+  return String(process.env[name] || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
+// Shape of the merchant ID, never the ID itself (for the logs)
+export function merchantIdShape(): string {
+  const raw = String(process.env.PAYSWITCH_MERCHANT_ID || "");
+  const v = env("PAYSWITCH_MERCHANT_ID");
+  return (
+    "length " + v.length +
+    ", starts with TTM-: " + (/^TTM-/i.test(v) ? "yes" : "no") +
+    ", had extra spaces: " + (raw !== v ? "yes" : "no")
+  );
+}
+
 function headers(): Record<string, string> {
-  const token = Buffer.from(String(process.env.PAYSWITCH_API_USER || "") + ":" + String(process.env.PAYSWITCH_API_KEY || "")).toString("base64");
+  const token = Buffer.from(env("PAYSWITCH_API_USER") + ":" + env("PAYSWITCH_API_KEY")).toString("base64");
   return {
     "Content-Type": "application/json",
     "Cache-Control": "no-cache",
     Authorization: "Basic " + token,
-    "Merchant-Id": String(process.env.PAYSWITCH_MERCHANT_ID || ""),
+    "Merchant-Id": env("PAYSWITCH_MERCHANT_ID"),
   };
 }
 
@@ -189,7 +205,7 @@ export async function setTransactionStatus(id: string, status: string, payer?: s
 export async function payswitchCheckout(p: { reference: string; email: string; amount: string; redirect: string }) {
   const id = await newTransaction(p.reference, "page", Number(p.amount), { redirect: p.redirect });
   const r = await call(checkoutUrl(), "POST", {
-    merchant_id: process.env.PAYSWITCH_MERCHANT_ID,
+    merchant_id: env("PAYSWITCH_MERCHANT_ID"),
     transaction_id: id,
     desc: "Payment " + p.reference,
     amount: tellerAmount(p.amount),
@@ -220,7 +236,7 @@ export async function payswitchPrompt(p: { payer: string; amount: string; refere
     processing_code: "000200",
     transaction_id: id,
     desc: "Payment " + p.reference,
-    merchant_id: process.env.PAYSWITCH_MERCHANT_ID,
+    merchant_id: env("PAYSWITCH_MERCHANT_ID"),
     subscriber_number: "233" + String(p.payer).slice(1),
     "r-switch": rs,
     callback_url: siteUrl() + "/api/payswitch/callback",
@@ -233,6 +249,7 @@ export async function payswitchPrompt(p: { payer: string; amount: string; refere
     code: r && r.json ? r.json.code : "",
     reason: r && r.json ? String(r.json.reason || "").slice(0, 120) : "",
     answer: r ? String(r.text || "").slice(0, 400) : "",
+    merchantId: merchantIdShape(),
   });
 
   // Keep checking in the background until the customer approves
