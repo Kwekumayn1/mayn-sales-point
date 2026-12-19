@@ -177,7 +177,13 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
       list.forEach((c) => c.variants.sort((a, b) => a.price - b.price));
       const startPrice = (c: Card) =>
         c.variants.length ? c.variants[0].price : Number(c.directPrice) || 0;
-      list.sort((a, b) => startPrice(a) - startPrice(b) || a.name.localeCompare(b.name));
+      // MTN Data (the regular one, not Instant Data or AFA) always comes first;
+      // the rest go from the cheapest starting price
+      const rank = (c: any) => {
+        const n = String(c.name || "").toLowerCase();
+        return /mtn/.test(n) && /data/.test(n) && !/instant/.test(n) && !/afa/.test(n) ? 0 : 1;
+      };
+      list.sort((a, b) => rank(a) - rank(b) || startPrice(a) - startPrice(b) || a.name.localeCompare(b.name));
       setCards(list);
       setLoading(false);
     })();
