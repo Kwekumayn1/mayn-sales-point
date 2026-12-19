@@ -7,7 +7,7 @@
 // provider, only this file (and its env vars) needs to change — the
 // rest of the app just calls initiateMoolrePayment/verifyMoolrePayment.
 
-import { activeProvider, payswitchCheckout, transactionsFor, payswitchStatus } from "@/lib/payments/payswitch";
+import { activeProvider, payswitchCheckout, paystackCheckout, transactionsFor, payswitchStatus } from "@/lib/payments/payswitch";
 
 type InitiateParams = {
   reference: string;
@@ -81,7 +81,16 @@ async function safeFetch(url: string, body: object) {
 }
 
 export async function initiateMoolrePayment(params: InitiateParams) {
-  if ((await activeProvider("web")) === "payswitch") {
+  const webProvider = await activeProvider("web");
+  if (webProvider === "paystack") {
+    return await paystackCheckout({
+      reference: params.reference,
+      email: params.email,
+      amount: params.amount,
+      redirect: params.redirect,
+    });
+  }
+  if (webProvider === "payswitch") {
     return await payswitchCheckout({
       reference: params.reference,
       email: params.email,

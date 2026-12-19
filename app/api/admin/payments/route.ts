@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { payswitchReady, payswitchStatus, forgetProviderCache, activeProvider, providerKey } from "@/lib/payments/payswitch";
 import { checkTransaction } from "@/lib/payments/payswitch-confirm";
+import { paystackReady, paystackMode, paystackKeyTest } from "@/lib/payments/paystack";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,6 +26,8 @@ function setup() {
     key: !!process.env.PAYSWITCH_API_KEY,
     test: process.env.PAYSWITCH_TEST === "true",
     site: !!process.env.SITE_URL,
+    paystackKey: paystackReady(),
+    paystackMode: paystackMode(),
   };
 }
 
@@ -51,18 +54,22 @@ export async function POST(request: Request) {
       web: await activeProvider("web"),
       ussd: await activeProvider("ussd"),
       ready: payswitchReady(),
+      paystackReady: paystackReady(),
       setup: setup(),
       recent: recent || [],
     });
   }
 
   // Set the provider for web payments and/or USSD prompts:
-  // { web: "moolre" | "payswitch", ussd: "moolre" | "payswitch" } (either may be left out)
+  // { web: "moolre" | "payswitch" | "paystack", ussd: same } (either may be left out)
   if (action === "set") {
     const rows: { key: string; value: string }[] = [];
     for (const ch of ["web", "ussd"] as const) {
       if (body[ch] === undefined) continue;
-      const want = body[ch] === "payswitch" ? "payswitch" : "moolre";
+      const want = body[ch] === "payswitch" ? "payswitch" : body[ch] === "paystack" ? "paystack" : "moolre";
+      if (want === "paystack" && !paystackReady()) {
+        return NextResponse.json({ error: "Add PAYSTACK_SECRET_KEY in Vercel first, then redeploy." }, { status: 400 });
+      }
       if (want === "payswitch" && !payswitchReady()) {
         return NextResponse.json(
           { error: "Add PAYSWITCH_MERCHANT_ID, PAYSWITCH_API_USER and PAYSWITCH_API_KEY in Vercel first, then redeploy." },
@@ -96,7 +103,13 @@ export async function POST(request: Request) {
     });
   }
 
-  // Re-check PaySwitch payments of the last 2 days that are not settled yet
+  // Is the Paystack secret key accepted? (reads your balance, changes nothing)
+  if (action === "test_paystack") {
+    if (!paystackReady()) return NextResponse.json({ error: "PAYSTACK_SECRET_KEY is missing in Vercel." }, { status: 400 });
+    return NextResponse.json(await paystackKeyTest());
+  }
+
+  // Re-check PaySwitch and Paystack payments of the last 2 days that are not settled yet
   if (action === "sweep") {
     const since = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
     const { data: rows } = await admin

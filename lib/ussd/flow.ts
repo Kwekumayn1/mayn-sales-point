@@ -148,7 +148,7 @@ async function placeOrder(
   schedulePrompt(admin, { orderNumber, amount: total, payer, channel, sessionId });
 
   // PaySwitch has no code step: close the screen now
-  if ((await activeProvider("ussd")) === "payswitch") {
+  if ((await activeProvider("ussd")) !== "moolre") {
     const text =
       "Order " + orderNumber.slice(-6) + ": GHS " + total.toFixed(2) + "\nYour MoMo prompt comes in a few secs. Approve it to pay.";
     return { message: text, end: true, state: "done", data };

@@ -8,8 +8,17 @@
 //   Optional, only if PaySwitch gives you different addresses:
 //   PAYSWITCH_CHECKOUT_URL, PAYSWITCH_PROCESS_URL, PAYSWITCH_STATUS_URL (use {id})
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  paystackReady,
+  isPaystackId,
+  newPaystackId,
+  paystackInitialize,
+  paystackCharge,
+  paystackStatus,
+} from "@/lib/payments/paystack";
 
-export type Provider = "moolre" | "payswitch";
+// Paystack payments use the same records (payswitch_tx) with IDs like "PSK-123456789012".
+export type Provider = "moolre" | "payswitch" | "paystack";
 
 // ---------------------------------------------------------------
 // Which provider takes NEW payments (admin switch, cached 20 seconds)
@@ -41,6 +50,7 @@ export async function activeProvider(channel: Channel = "web"): Promise<Provider
     const old = rows.find((r) => r.key === "payment_provider");
     const v = own ? own.value : old ? old.value : "moolre";
     if (v === "payswitch" && payswitchReady()) p = "payswitch";
+    if (v === "paystack" && paystackReady()) p = "paystack";
   } catch {
     p = "moolre";
   }
@@ -151,11 +161,21 @@ async function call(url: string, method: "GET" | "POST", body?: any, ms = 15000)
 // ---------------------------------------------------------------
 // Our record of each PaySwitch payment (12-digit transaction ID <-> our reference)
 // ---------------------------------------------------------------
-async function newTransaction(reference: string, kind: string, amount: number, extra: Record<string, any>): Promise<string> {
+async function newTransaction(
+  reference: string,
+  kind: string,
+  amount: number,
+  extra: Record<string, any>,
+  makeId?: () => string
+): Promise<string> {
   const admin: any = createAdminClient();
   for (let i = 0; i < 5; i++) {
-    let id = String(Math.floor(1 + Math.random() * 9));
-    for (let k = 0; k < 11; k++) id += String(Math.floor(Math.random() * 10));
+    let id = "";
+    if (makeId) id = makeId();
+    else {
+      id = String(Math.floor(1 + Math.random() * 9));
+      for (let k = 0; k < 11; k++) id += String(Math.floor(Math.random() * 10));
+    }
     const { error } = await admin
       .from("payswitch_tx")
       .insert({ transaction_id: id, reference, kind, amount, ...extra });
@@ -181,7 +201,7 @@ export async function transactionsFor(reference: string): Promise<any[]> {
 }
 
 export async function transactionById(id: string): Promise<any | null> {
-  const m = String(id || "").match(/[0-9]{12}/);
+  const m = String(id || "").match(/(PSK-)?[0-9]{12}/);
   if (!m) return null;
   const admin: any = createAdminClient();
   const { data } = await admin.from("payswitch_tx").select("*").eq("transaction_id", m[0]).maybeSingle();
@@ -222,10 +242,37 @@ export async function payswitchCheckout(p: { reference: string; email: string; a
   return { authorizationUrl: String(url) };
 }
 
+// Paystack payment page (same job as payswitchCheckout)
+export async function paystackCheckout(p: { reference: string; email: string; amount: string; redirect: string }) {
+  const id = await newTransaction(p.reference, "page", Number(p.amount), { redirect: p.redirect }, newPaystackId);
+  const r = await paystackInitialize({
+    id,
+    email: p.email,
+    amount: p.amount,
+    reference: p.reference,
+    // Paystack adds ?trxref=..&reference=.. to this; our return page uses t
+    callbackUrl: siteUrl() + "/api/payswitch/return?t=" + id,
+  });
+  if (!r.ok) {
+    await setTransactionStatus(id, "failed");
+    throw new Error("Paystack did not give a payment page (" + r.message + ")");
+  }
+  return { authorizationUrl: r.url };
+}
+
 // ---------------------------------------------------------------
-// 2) Direct MoMo prompt (USSD). No OTP step on PaySwitch.
+// 2) Direct MoMo prompt (USSD). No OTP step on PaySwitch or Paystack.
 // ---------------------------------------------------------------
 export type SwitchPrompt = { kind: "sent" } | { kind: "uncertain" } | { kind: "error"; message: string };
+
+export async function paystackPrompt(p: { payer: string; amount: string; reference: string }): Promise<SwitchPrompt> {
+  const id = await newTransaction(p.reference, "prompt", Number(p.amount), { payer: p.payer }, newPaystackId);
+  const r = await paystackCharge({ id, payer: p.payer, amount: p.amount, reference: p.reference });
+  // Keep checking in the background until the customer approves
+  void startWatching(id);
+  if (r.kind === "error") await setTransactionStatus(id, "failed");
+  return r;
+}
 
 export async function payswitchPrompt(p: { payer: string; amount: string; reference: string }): Promise<SwitchPrompt> {
   const rs = rSwitchFor(p.payer);
@@ -305,6 +352,8 @@ function cedis(v: any): string {
 }
 
 export async function payswitchStatus(id: string): Promise<SwitchStatus> {
+  // Paystack records live in the same table: ask Paystack for those
+  if (isPaystackId(id)) return await paystackStatus(id);
   const r = await call(statusUrl(id), "GET", undefined, 8000);
   if (!r) return { ok: false, paid: false, final: false, code: "", status: "", reason: "", amount: "", payer: "", error: "Could not reach PaySwitch." };
   const j = r.json || {};

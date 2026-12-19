@@ -3,7 +3,7 @@
 // happen after Moolre says the number was verified, and always use the
 // same order reference, so a customer cannot be charged twice.
 
-import { activeProvider, payswitchPrompt } from "@/lib/payments/payswitch";
+import { activeProvider, payswitchPrompt, paystackPrompt } from "@/lib/payments/payswitch";
 
 export type PromptResult =
   | { kind: "sent" }
@@ -125,8 +125,14 @@ export async function requestMoolrePrompt(params: {
 }): Promise<PromptResult> {
   // PaySwitch switched on: send the prompt there (no OTP step)
   // (A code typed for a Moolre payment that started earlier still goes to Moolre.)
-  if (!params.otpcode && (await activeProvider("ussd")) === "payswitch") {
-    return await payswitchPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
+  if (!params.otpcode) {
+    const ussdProvider = await activeProvider("ussd");
+    if (ussdProvider === "payswitch") {
+      return await payswitchPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
+    }
+    if (ussdProvider === "paystack") {
+      return await paystackPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
+    }
   }
 
   const body: Record<string, any> = {
