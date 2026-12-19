@@ -137,7 +137,7 @@ async function placeOrder(
   if (fee > 0 && !(await recordOrderFee(admin, orderNumber, fee))) fee = 0;
   const total = round2(amount + fee);
 
-  const pending: PendingPay = { orderNumber, amount: total, payer, channel };
+  const pending: PendingPay = { orderNumber, amount: total, payer, channel, price: amount };
 
   // MTN: request now; the customer approves in *170# > My Approvals
   if (channel === MTN_CHANNEL) {
@@ -358,6 +358,7 @@ export async function advance(
     if (!pending) return done("Session expired. Please dial again.");
     const orderNumber = String(pending.orderNumber);
     const amount = Number(pending.amount);
+    const price = Number(pending.price ?? pending.amount);
     const isMtn = String(pending.channel) === MTN_CHANNEL;
     if (input === "0") {
       if (data.deferred) {
@@ -398,12 +399,12 @@ export async function advance(
     }
     if (r.kind === "sent") {
       await setOtpPending(admin, orderNumber, false);
-      return done(isMtn ? mtnApproveText(orderNumber, amount) : promptSentText(orderNumber, amount));
+      return done(isMtn ? mtnApproveText(price) : promptSentText(orderNumber, amount));
     }
     if (r.kind === "otp") return invalid("Wrong or expired code. Try again.");
     if (r.kind === "uncertain") {
       await setOtpPending(admin, orderNumber, false);
-      return done(isMtn ? mtnApproveText(orderNumber, amount) : UNCERTAIN_TEXT);
+      return done(isMtn ? mtnApproveText(price) : UNCERTAIN_TEXT);
     }
     console.error("USSD OTP step refused:", r.message);
     await cancelPending(admin, orderNumber);

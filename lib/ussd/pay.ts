@@ -34,15 +34,10 @@ export const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
 export const NOT_STARTED_TEXT = "Could not start payment. Please try again later.";
 
-// MTN: the request waits in My Approvals
-export function mtnApproveText(orderNumber: string, amount: number): string {
-  return (
-    "Order " +
-    orderNumber.slice(-6) +
-    ": GHS " +
-    amount.toFixed(2) +
-    "\nTo pay, dial *170#, choose My Wallet, then My Approvals, and approve it."
-  );
+// MTN: the request waits in My Approvals.
+// Shows the package price only (the service fee is not shown here).
+export function mtnApproveText(price: number): string {
+  return "Dial *170# or check My Approvals to make payment for GHS " + price.toFixed(2);
 }
 
 export function codeAcceptedText(): string {
@@ -191,9 +186,10 @@ export function schedulePrompt(admin: any, job: PromptJob) {
 // ---------------------------------------------------------------
 export type PendingPay = {
   orderNumber: string;
-  amount: number;
+  amount: number; // what is charged (price + service fee)
   payer: string;
   channel: string;
+  price?: number; // package price without the fee (for display)
 };
 
 // MTN: request now; it waits in *170# > My Wallet > My Approvals
@@ -213,7 +209,7 @@ export async function mtnPromptNow(
   });
   if (r.kind === "sent" || r.kind === "uncertain" || r.kind === "verified") {
     if (r.kind === "sent") await markVerifiedPayer(admin, p.payer, true);
-    return done(mtnApproveText(p.orderNumber, p.amount));
+    return done(mtnApproveText(p.price ?? p.amount));
   }
   if (r.kind === "otp") {
     // Remember it, so the customer can leave, copy the code and redial
