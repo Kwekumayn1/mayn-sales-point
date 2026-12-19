@@ -3,12 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupMoolre, judge } from "@/lib/payments/moolre-lookup";
 import { orderTotalDue } from "@/lib/payments/fees";
-import { afterOrderPaid } from "@/lib/payments/after-paid";
+import { CHECK_FIELDS, checkOrder, markOrderPaid, sweepPending } from "@/lib/payments/check-orders";
 
 export const maxDuration = 60;
 
-const FIELDS =
-  "id, order_number, status, unit_price, product_name, variant_name, customer_name, created_at, custom_field_values";
+const FIELDS = CHECK_FIELDS;
 
 async function isAdmin() {
   const supabase: any = createClient();
@@ -34,6 +33,24 @@ export async function POST(request: Request) {
   const action = String(body.action || "");
   const admin: any = createAdminClient();
 
+  // When the last automatic (or "Check all") run happened, and what it found
+  if (action === "last") {
+    const { data } = await admin.from("msp_settings").select("value").eq("key", "payment_check_last").maybeSingle();
+    let last: any = null;
+    try {
+      last = data && data.value ? JSON.parse(data.value) : null;
+    } catch {
+      last = null;
+    }
+    return NextResponse.json({ last });
+  }
+
+  // Check every waiting order of the last 3 days now, marking confirmed ones paid
+  if (action === "sweep") {
+    const summary = await sweepPending(admin, { days: Number(body.days) > 0 ? Number(body.days) : 3, source: "manual" });
+    return NextResponse.json({ summary });
+  }
+
   if (action === "list") {
     const days = Number(body.days) > 0 ? Number(body.days) : 3;
     const since = new Date(Date.now() - days * 86400000).toISOString();
@@ -58,13 +75,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No order found with that number." }, { status: 404 });
   }
 
+  // Check: asks Paystack, PaySwitch and Moolre; a confirmed payment with the
+  // right amount is marked paid at once (no second tap needed)
+  if (action === "check") {
+    const res = await checkOrder(admin, order, true);
+    return NextResponse.json({ order: { ...order, status: res.confirmed ? "paid" : order.status }, look: res.look, verdict: res.verdict, confirmed: res.confirmed });
+  }
+
   const look: any = await lookupMoolre(orderNumber);
   const due = await orderTotalDue(admin, orderNumber, order.unit_price);
   const verdict = judge(look, due);
-
-  if (action === "check") {
-    return NextResponse.json({ order, look, verdict });
-  }
 
   if (action === "confirm") {
     if (order.status !== "pending_payment") {
@@ -72,21 +92,10 @@ export async function POST(request: Request) {
     }
     const allowed = verdict.code === "paid_ok" || (verdict.code === "paid_mismatch" && body.force === true);
     if (!allowed) {
-      return NextResponse.json({ error: "Moolre does not confirm this payment: " + verdict.text }, { status: 400 });
+      return NextResponse.json({ error: "The payment is not confirmed: " + verdict.text }, { status: 400 });
     }
-    // Same change the webhook makes. The existing trigger credits profits.
-    const { data: updated, error } = await admin
-      .from("orders")
-      .update({ status: "paid" })
-      .eq("id", order.id)
-      .eq("status", "pending_payment")
-      .select("id");
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    if (!updated || updated.length === 0) {
-      return NextResponse.json({ error: "The order changed while checking. Refresh and try again." }, { status: 409 });
-    }
-    // Same follow-up as the webhook: payer, Justice, payment SMS
-    await afterOrderPaid(admin, order as any);
+    const r = await markOrderPaid(admin, order);
+    if (!r.ok) return NextResponse.json({ error: (r.error || "Could not mark as paid.") + " Refresh and try again." }, { status: 409 });
     return NextResponse.json({ ok: true, order_number: orderNumber });
   }
 

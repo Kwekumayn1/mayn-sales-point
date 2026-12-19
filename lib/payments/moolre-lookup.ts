@@ -1,11 +1,13 @@
-// Read-only lookup of a payment on Moolre, used by the admin
-// "Check payments" tool. Uses the same environment settings as
-// lib/payments/moolre.ts. It never changes anything by itself.
-
-// PaySwitch: payments started on PaySwitch are looked up there instead.
+// Read-only lookup of a payment, used by "Check payments" (by hand and every
+// 2 hours). It asks every provider the order may have used: Paystack and
+// PaySwitch (their records are in payswitch_tx) and Moolre. A paid answer
+// from any of them wins. It never changes an order by itself.
 import { transactionsFor, payswitchStatus, setTransactionStatus } from "@/lib/payments/payswitch";
+import { isPaystackId } from "@/lib/payments/paystack";
 
 const SUCCESS_WORDS = ["success", "successful", "1", "paid"];
+
+const providerOf = (id: string) => (isPaystackId(id) ? "Paystack" : "PaySwitch");
 
 async function lookupPayswitch(txs: any[]) {
   let last: any = null;
@@ -17,7 +19,7 @@ async function lookupPayswitch(txs: any[]) {
       return {
         ok: true,
         found: true,
-        provider: "PaySwitch",
+        provider: providerOf(id),
         code: st.code,
         message: st.reason,
         txstatus: "success",
@@ -31,12 +33,13 @@ async function lookupPayswitch(txs: any[]) {
     last = { st, id };
   }
   if (!last || !last.st.ok) {
-    return { ok: false, provider: "PaySwitch", error: (last && last.st.error) || "Could not reach PaySwitch." };
+    const who = last ? providerOf(last.id) : "PaySwitch";
+    return { ok: false, provider: who, error: (last && last.st.error) || "Could not reach " + who + "." };
   }
   return {
     ok: true,
     found: true,
-    provider: "PaySwitch",
+    provider: providerOf(last.id),
     code: last.st.code,
     message: last.st.reason,
     txstatus: last.st.status || "pending",
@@ -47,10 +50,26 @@ async function lookupPayswitch(txs: any[]) {
   };
 }
 
+function isPaid(look: any): boolean {
+  return !!(look && look.ok && look.found && SUCCESS_WORDS.indexOf(String(look.txstatus)) >= 0);
+}
+
+// Asks every provider; a paid answer wins, otherwise the most useful answer
 export async function lookupMoolre(reference: string): Promise<any> {
   const txs = await transactionsFor(reference);
-  if (txs.length > 0) return await lookupPayswitch(txs);
+  let other: any = null;
+  if (txs.length > 0) {
+    other = await lookupPayswitch(txs);
+    if (isPaid(other)) return other;
+  }
+  const m = await lookupMoolreOnly(reference);
+  if (isPaid(m) || !other) return m;
+  // Not paid anywhere: show the provider that knows about this payment
+  if (other.ok && (!m.ok || !m.found)) return other;
+  return m.ok ? m : other;
+}
 
+async function lookupMoolreOnly(reference: string): Promise<any> {
   const production = process.env.MOOLRE_PRODUCTION === "true";
   const url = production
     ? "https://api.moolre.com/open/transact/status"
@@ -78,7 +97,7 @@ export async function lookupMoolre(reference: string): Promise<any> {
   } catch (e: any) {
     clearTimeout(timer);
     const why = e && e.name === "AbortError" ? "Moolre took too long to answer." : String((e && e.message) || e);
-    return { ok: false, error: "Could not reach Moolre: " + why };
+    return { ok: false, provider: "Moolre", error: "Could not reach Moolre: " + why };
   }
   clearTimeout(timer);
 
@@ -90,7 +109,7 @@ export async function lookupMoolre(reference: string): Promise<any> {
     json = null;
   }
   if (!json) {
-    return { ok: false, error: "Moolre sent an unreadable answer (HTTP " + res.status + ")." };
+    return { ok: false, provider: "Moolre", error: "Moolre sent an unreadable answer (HTTP " + res.status + ")." };
   }
 
   const d: any = json.data || {};
@@ -99,6 +118,7 @@ export async function lookupMoolre(reference: string): Promise<any> {
   return {
     ok: true,
     found: hasTx,
+    provider: "Moolre",
     code: json.code ? String(json.code) : "",
     message: message ? String(message) : "",
     txstatus: hasTx ? String(d.txstatus).toLowerCase() : "",
