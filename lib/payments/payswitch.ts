@@ -225,7 +225,15 @@ export async function payswitchPrompt(p: { payer: string; amount: string; refere
     "r-switch": rs,
     callback_url: siteUrl() + "/api/payswitch/callback",
   });
-  console.log("PaySwitch prompt reply", { ref: p.reference, network: rs, code: r && r.json ? r.json.code : r ? "http " + r.http : "no answer", reason: r && r.json ? String(r.json.reason || "").slice(0, 120) : "" });
+  console.log("PaySwitch prompt reply", {
+    ref: p.reference,
+    network: rs,
+    amount: tellerAmount(p.amount),
+    http: r ? r.http : "no answer",
+    code: r && r.json ? r.json.code : "",
+    reason: r && r.json ? String(r.json.reason || "").slice(0, 120) : "",
+    answer: r ? String(r.text || "").slice(0, 400) : "",
+  });
 
   // Keep checking in the background until the customer approves
   void startWatching(id);
