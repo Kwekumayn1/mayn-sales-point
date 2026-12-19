@@ -23,6 +23,7 @@ import {
   setOtpPending,
   schedulePrompt,
   mtnPromptNow,
+  paystackPromptNow,
   promptComingText,
   isVerifiedPayer,
   markVerifiedPayer,
@@ -138,6 +139,11 @@ async function placeOrder(
   const total = round2(amount + fee);
 
   const pending: PendingPay = { orderNumber, amount: total, payer, channel, price: amount };
+
+  // Paystack: ask now on every network, so a texted code can be typed here
+  if ((await activeProvider("ussd")) === "paystack") {
+    return await paystackPromptNow(admin, data, pending, sessionId);
+  }
 
   // MTN: request now; the customer approves in *170# > My Approvals
   if (channel === MTN_CHANNEL) {
@@ -381,7 +387,8 @@ export async function advance(
       sessionid: sessionId,
       stopAfterVerify: !isMtn,
     });
-    if (r.kind === "verified" || r.kind === "sent") {
+    // (Moolre's list of verified numbers; Paystack codes are separate)
+    if ((r.kind === "verified" || r.kind === "sent") && data.provider !== "paystack" && (await activeProvider("ussd")) === "moolre") {
       await markVerifiedPayer(admin, String(pending.payer), true);
     }
     if (r.kind === "verified") {

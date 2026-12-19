@@ -124,7 +124,7 @@ export async function paystackCharge(p: {
   payer: string;
   amount: string;
   reference: string;
-}): Promise<{ kind: "sent" } | { kind: "uncertain" } | { kind: "error"; message: string }> {
+}): Promise<{ kind: "sent" } | { kind: "otp" } | { kind: "uncertain" } | { kind: "error"; message: string }> {
   const provider = paystackProviderFor(p.payer);
   if (!provider) return { kind: "error", message: "Network not supported for this number" };
   const r = await call(
@@ -153,13 +153,42 @@ export async function paystackCharge(p: {
   if (!r) return { kind: "uncertain" };
   if (r.json && r.json.status === true) {
     if (["pay_offline", "pending", "success", "processing", "ongoing"].indexOf(st) !== -1) return { kind: "sent" };
-    if (st === "send_otp") {
-      return { kind: "error", message: "Paystack asked for a code (send_otp), which USSD cannot take" };
-    }
+    // Paystack texted the customer a one-time code: USSD asks for it next
+    if (st === "send_otp") return { kind: "otp" };
     return { kind: "uncertain" };
   }
   if (r.http >= 500) return { kind: "uncertain" };
   return { kind: "error", message: String((r.json && (r.json.data && r.json.data.message)) || (r.json && r.json.message) || "Request refused") };
+}
+
+// Sends the code the customer typed. After it, the MoMo prompt follows.
+export async function paystackSubmitOtp(p: {
+  id: string;
+  otp: string;
+}): Promise<{ kind: "sent" } | { kind: "otp" } | { kind: "uncertain" } | { kind: "error"; message: string }> {
+  const r = await call("/charge/submit_otp", "POST", { otp: p.otp, reference: p.id }, 20000);
+  const st = r && r.json && r.json.data ? String(r.json.data.status || "") : "";
+  console.log("Paystack OTP reply", {
+    id: p.id,
+    http: r ? r.http : "no answer",
+    status: st,
+    message: r && r.json ? String(r.json.message || "").slice(0, 160) : "",
+    display: r && r.json && r.json.data ? String(r.json.data.display_text || r.json.data.message || "").slice(0, 160) : "",
+  });
+  if (!r) return { kind: "uncertain" };
+  if (r.json && r.json.status === true) {
+    if (["pay_offline", "pending", "success", "processing", "ongoing"].indexOf(st) !== -1) return { kind: "sent" };
+    if (st === "send_otp") return { kind: "otp" };
+    if (st === "failed") {
+      return { kind: "error", message: String((r.json.data && (r.json.data.message || r.json.data.gateway_response)) || "Payment failed") };
+    }
+    return { kind: "uncertain" };
+  }
+  if (r.http >= 500) return { kind: "uncertain" };
+  // Wrong or expired code
+  const msg = String((r.json && ((r.json.data && r.json.data.message) || r.json.message)) || "");
+  if (/otp|code|token/i.test(msg)) return { kind: "otp" };
+  return { kind: "error", message: msg || "Request refused" };
 }
 
 // ---------------------------------------------------------------

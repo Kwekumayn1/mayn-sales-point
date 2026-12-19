@@ -14,6 +14,7 @@ import {
   newPaystackId,
   paystackInitialize,
   paystackCharge,
+  paystackSubmitOtp,
   paystackStatus,
 } from "@/lib/payments/paystack";
 
@@ -263,14 +264,46 @@ export async function paystackCheckout(p: { reference: string; email: string; am
 // ---------------------------------------------------------------
 // 2) Direct MoMo prompt (USSD). No OTP step on PaySwitch or Paystack.
 // ---------------------------------------------------------------
-export type SwitchPrompt = { kind: "sent" } | { kind: "uncertain" } | { kind: "error"; message: string };
+export type SwitchPrompt = { kind: "sent" } | { kind: "otp" } | { kind: "uncertain" } | { kind: "error"; message: string };
 
 export async function paystackPrompt(p: { payer: string; amount: string; reference: string }): Promise<SwitchPrompt> {
   const id = await newTransaction(p.reference, "prompt", Number(p.amount), { payer: p.payer }, newPaystackId);
   const r = await paystackCharge({ id, payer: p.payer, amount: p.amount, reference: p.reference });
+  if (r.kind === "otp") {
+    // Waiting for the code the customer will type on USSD
+    await setTransactionStatus(id, "otp");
+    return r;
+  }
   // Keep checking in the background until the customer approves
   void startWatching(id);
   if (r.kind === "error") await setTransactionStatus(id, "failed");
+  return r;
+}
+
+// The customer typed a code for an order. If that order is waiting for a
+// Paystack code, send it to Paystack; otherwise return null (not Paystack).
+export async function paystackOtpFor(reference: string, otp: string): Promise<SwitchPrompt | null> {
+  let row: any = null;
+  try {
+    const admin: any = createAdminClient();
+    const { data } = await admin
+      .from("payswitch_tx")
+      .select("transaction_id, status")
+      .eq("reference", reference)
+      .like("transaction_id", "PSK-%")
+      .eq("status", "otp")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    row = data && data[0];
+  } catch {
+    row = null;
+  }
+  if (!row) return null;
+  const id = String(row.transaction_id);
+  const r = await paystackSubmitOtp({ id, otp });
+  if (r.kind === "otp") return r; // wrong or expired code: still waiting
+  await setTransactionStatus(id, r.kind === "error" ? "failed" : "pending");
+  if (r.kind !== "error") void startWatching(id);
   return r;
 }
 

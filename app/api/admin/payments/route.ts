@@ -115,7 +115,7 @@ export async function POST(request: Request) {
     const { data: rows } = await admin
       .from("payswitch_tx")
       .select("transaction_id, reference, status")
-      .in("status", ["started", "pending"])
+      .in("status", ["started", "pending", "otp"])
       .gte("created_at", since)
       .order("created_at", { ascending: false })
       .limit(10);

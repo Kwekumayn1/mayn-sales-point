@@ -227,6 +227,46 @@ export async function mtnPromptNow(
   return done(NOT_STARTED_TEXT);
 }
 
+// Paystack: the charge is asked for now on every network, so that if Paystack
+// texts a code, this same screen can ask for it.
+export const PAYSTACK_OTP_TEXT =
+  "Enter OTP code.\nYou can close USSD screen & copy OTP from the sms, then redial " +
+  BASE_CODE +
+  " to proceed payment.\n0 Cancel order";
+
+export async function paystackPromptNow(
+  admin: any,
+  data: any,
+  p: PendingPay,
+  sessionId: string
+): Promise<Step> {
+  const done = (message: string): Step => ({ message, end: true, state: "done", data });
+  const isMtn = p.channel === MTN_CHANNEL;
+  const r = await requestMoolrePrompt({
+    channel: p.channel,
+    payer: p.payer,
+    amount: p.amount.toFixed(2),
+    externalref: p.orderNumber,
+    sessionid: sessionId,
+  });
+  if (r.kind === "sent" || r.kind === "uncertain" || r.kind === "verified") {
+    return done(isMtn ? mtnApproveText(p.price ?? p.amount) : promptSentText(p.orderNumber, p.amount));
+  }
+  if (r.kind === "otp") {
+    // Remember it, so the customer can leave, copy the code and redial
+    await setOtpPending(admin, p.orderNumber, true);
+    return {
+      message: PAYSTACK_OTP_TEXT,
+      end: false,
+      state: "otp",
+      data: { ...data, pending: p, provider: "paystack", last: PAYSTACK_OTP_TEXT },
+    };
+  }
+  console.error("USSD Paystack prompt refused:", r.message);
+  await cancelPending(admin, p.orderNumber);
+  return done(NOT_STARTED_TEXT);
+}
+
 export async function findPendingOtp(admin: any, msisdn: string): Promise<PendingPay | null> {
   if (!msisdn) return null;
   try {
