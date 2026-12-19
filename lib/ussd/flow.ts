@@ -175,12 +175,11 @@ function confirmStep(
   fee: number
 ): Step {
   const item: Item = data.item;
-  const total = round2(item.price + fee);
+  // Shows the package price only (the service fee is not shown)
   const text =
     "Confirm Order\nAmount: " +
-    total.toFixed(2) +
+    round2(item.price).toFixed(2) +
     " GHS" +
-    (fee > 0 ? " (incl. " + fee.toFixed(2) + " fee)" : "") +
     "\nRecipient: " +
     phone +
     "\n1 Confirm\n2 Cancel";
