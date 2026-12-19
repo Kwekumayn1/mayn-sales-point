@@ -61,7 +61,7 @@ export async function sweepPending(
     .eq("status", "pending_payment")
     .gte("created_at", since)
     .order("pay_checked_at", { ascending: true, nullsFirst: true })
-    .limit(opts?.limit ?? 200);
+    .limit(opts?.limit ?? 400);
   let r = await q;
   if (r.error) {
     // pay_checked_at not added yet
@@ -71,7 +71,7 @@ export async function sweepPending(
       .eq("status", "pending_payment")
       .gte("created_at", since)
       .order("created_at", { ascending: false })
-      .limit(opts?.limit ?? 200);
+      .limit(opts?.limit ?? 400);
     r = await q;
   }
   const list: any[] = r.data || [];
