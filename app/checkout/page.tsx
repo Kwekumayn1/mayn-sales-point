@@ -232,16 +232,34 @@ export default function CheckoutPage() {
 
   return (
     <main className="mx-auto max-w-md px-4 pb-16 pt-6">
-      <div className="overflow-hidden rounded-3xl bg-white shadow-xl ring-1 ring-black/5">
+      {/* Steps: choose, details, pay */}
+      <div className="msp-rise mb-4 flex items-center justify-center gap-2 text-[11px] font-bold text-ink/50">
+        <span className="flex items-center gap-1 text-leaf">
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-leaf text-[10px] text-white">{"\u2713"}</span>
+          Chosen
+        </span>
+        <span className="h-px w-6 bg-line" />
+        <span className="flex items-center gap-1 text-ink">
+          <span className="msp-breathe flex h-5 w-5 items-center justify-center rounded-full bg-gold text-[10px] text-white">2</span>
+          Details
+        </span>
+        <span className="h-px w-6 bg-line" />
+        <span className="flex items-center gap-1">
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-line text-[10px] text-ink/60">3</span>
+          Pay
+        </span>
+      </div>
+      <div className="msp-rise overflow-hidden rounded-3xl bg-white shadow-xl ring-1 ring-black/5" style={{ animationDelay: "80ms" }}>
         {imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={imageUrl} alt="" className="h-40 w-full object-cover" />
         )}
-        <div className="msp-chrome px-5 py-4 text-white">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-300">{vendorName} &mdash; Store</p>
-          <h1 className="mt-1 text-2xl font-black leading-tight">{itemLabel}</h1>
+        <div className="msp-chrome relative overflow-hidden px-5 py-4 text-white">
+          <span className="msp-drift pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-gold/30 blur-2xl" />
+          <p className="relative text-[11px] font-bold uppercase tracking-[0.18em] text-red-200">{vendorName} &mdash; Store</p>
+          <h1 className="relative mt-1 text-2xl font-black leading-tight">{itemLabel}</h1>
           {displayPrice !== null && (
-            <p className="mt-1 text-xl font-extrabold">GH&#8373;{displayPrice.toFixed(2)}</p>
+            <p className="relative mt-1 text-xl font-extrabold">GH&#8373;{displayPrice.toFixed(2)}</p>
           )}
         </div>
 
@@ -334,7 +352,9 @@ export default function CheckoutPage() {
               ? "Pay GH\u20B5" + total.toFixed(2) + " with Mobile Money"
               : "Pay with Mobile Money"}
           </button>
-          <p className="text-center text-xs font-medium text-ink/60">Secure payment by Mobile Money</p>
+          <p className="flex items-center justify-center gap-1.5 text-center text-xs font-medium text-ink/60">
+            <span aria-hidden="true">{"\u{1F512}"}</span> Secure payment by Mobile Money
+          </p>
         </form>
       </div>
     </main>

@@ -9,12 +9,11 @@ import CountUp from "./count-up";
 
 // Kente-style stripe in the colours of the Ghana flag
 const KENTE =
-  "linear-gradient(90deg, #ff2a40 0%, #b5001a 50%, #16161b 100%)";
+  "linear-gradient(90deg, rgb(var(--c-gold-hi)) 0%, rgb(var(--c-gold-dark)) 50%, var(--chrome-b) 100%)";
 
+// Tiles alternate between a soft theme tint and a soft grey
 const TINTS = [
-  { bg: "#FFF1F2", border: "#FBC4CB" },
-  { bg: "#F5F5F7", border: "#DADAE0" },
-  { bg: "#FFF1F2", border: "#FBC4CB" },
+  { bg: "rgb(var(--c-gold) / 0.07)", border: "rgb(var(--c-gold) / 0.22)" },
   { bg: "#F5F5F7", border: "#DADAE0" },
 ];
 
@@ -205,7 +204,7 @@ export default async function DashboardPage() {
     isAdmin || level === 1 ? VENDOR_ACTIONS.concat(LEVEL1_ACTIONS) : VENDOR_ACTIONS;
 
   const stats = [
-    { label: isAdmin ? "Orders today (all)" : "Orders today", value: Number(ordersToday) || 0, color: "#E5172F" },
+    { label: isAdmin ? "Orders today (all)" : "Orders today", value: Number(ordersToday) || 0, color: "rgb(var(--c-gold))" },
     { label: isAdmin ? "Paid today (all)" : "Paid orders", value: Number(paidOrders) || 0, color: "#0E9F6E" },
     { label: "SMS units left", value: Number(smsUnits) || 0, color: "#16161B" },
     { label: "USSD sessions left", value: Number(ussdSessions) || 0, color: "#111827" },
@@ -216,16 +215,16 @@ export default async function DashboardPage() {
       {/* Compact profile header */}
       <section
         className="msp-rise relative overflow-hidden rounded-3xl shadow-lg"
-        style={{ backgroundImage: "radial-gradient(420px 160px at 0% 0%, rgba(229,23,47,0.5), rgba(229,23,47,0) 70%), linear-gradient(135deg, #0b0b0f 0%, #1c1c23 55%, #3a0a12 100%)" }}
+        style={{ backgroundImage: "radial-gradient(420px 160px at 0% 0%, rgb(var(--c-glow) / 0.5), rgb(var(--c-glow) / 0) 70%), linear-gradient(135deg, var(--chrome-a) 0%, var(--chrome-b) 55%, var(--chrome-c) 100%)" }}
       >
         <div className="h-1.5" style={{ backgroundImage: KENTE }} />
-        <span className="msp-drift pointer-events-none absolute -right-12 -top-10 h-44 w-44 rounded-full bg-red-500/20 blur-3xl" />
+        <span className="msp-drift pointer-events-none absolute -right-12 -top-10 h-44 w-44 rounded-full bg-gold/20 blur-3xl" />
         <span className="msp-drift-slow pointer-events-none absolute -bottom-16 left-10 h-36 w-36 rounded-full bg-white/10 blur-3xl" />
         <div className="relative px-4 pb-4 pt-3 text-white">
           <div className="flex items-center gap-3">
             <div
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold"
-              style={{ background: "#E5172F", color: "#FFFFFF" }}
+              style={{ background: "rgb(var(--c-gold))", color: "#FFFFFF" }}
             >
               {initials}
             </div>
@@ -238,7 +237,7 @@ export default async function DashboardPage() {
           </div>
 
           <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">
-            <span className="rounded-full px-2.5 py-0.5" style={{ background: "#E5172F", color: "#FFFFFF" }}>
+            <span className="rounded-full px-2.5 py-0.5" style={{ background: "rgb(var(--c-gold))", color: "#FFFFFF" }}>
               {roleLabel}
             </span>
             {level !== null && (
@@ -266,7 +265,7 @@ export default async function DashboardPage() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-full px-4 py-2 text-xs font-semibold active:scale-95"
-                  style={{ background: "#E5172F", color: "#FFFFFF" }}
+                  style={{ background: "rgb(var(--c-gold))", color: "#FFFFFF" }}
                 >
                   Open
                 </a>

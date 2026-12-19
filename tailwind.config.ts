@@ -9,13 +9,22 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Black & red "chrome" theme (matches the login page)
-        ink: "#121216",
-        indigo: { DEFAULT: "#16161B", light: "#2B2B33" },
-        gold: { DEFAULT: "#E5172F", dark: "#B5001A" },
-        leaf: "#0E9F6E",
-        line: "#ECE3E5",
-        paper: "#FFF4F5",
+        // Theme colours come from CSS variables (see app/globals.css), so the
+        // theme picker can switch the whole site. "gold" is the main accent.
+        ink: "rgb(var(--c-ink) / <alpha-value>)",
+        indigo: {
+          DEFAULT: "rgb(var(--c-indigo) / <alpha-value>)",
+          light: "rgb(var(--c-indigo-light) / <alpha-value>)",
+        },
+        gold: {
+          DEFAULT: "rgb(var(--c-gold) / <alpha-value>)",
+          dark: "rgb(var(--c-gold-dark) / <alpha-value>)",
+        },
+        leaf: "rgb(var(--c-leaf) / <alpha-value>)",
+        line: "rgb(var(--c-line) / <alpha-value>)",
+        paper: "rgb(var(--c-paper) / <alpha-value>)",
+        // Small labels on dark chrome follow the theme
+        red: { 200: "rgb(var(--c-label) / <alpha-value>)" },
       },
       fontFamily: {
         display: [

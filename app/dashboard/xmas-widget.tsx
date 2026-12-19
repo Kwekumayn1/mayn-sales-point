@@ -57,7 +57,7 @@ export default function XmasWidget({ hidden }: { hidden?: boolean }) {
         aria-label="Season's greetings"
         onClick={() => setOpen(!open)}
         className="msp-xmas pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg ring-1 ring-line"
-        style={{ boxShadow: "0 4px 14px rgba(229, 23, 47, 0.25)" }}
+        style={{ boxShadow: "0 4px 14px rgb(var(--c-gold) / 0.25)" }}
       >
         <span aria-hidden="true">🎄</span>
       </button>

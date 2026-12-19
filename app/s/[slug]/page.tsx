@@ -28,6 +28,24 @@ function pick(obj: any, keys: string[]): any {
 
 const PRICE_KEYS = ["selling_price", "price", "vendor_price", "custom_price", "sell_price"];
 
+// Colour tile for products without a picture, by the network in the name
+function tileFor(name: string): { bg: string; fg: string; tag: string; sub: string } {
+  const n = String(name || "").toLowerCase();
+  const instant = /instant/.test(n);
+  const sub = instant ? "Instant data" : /checker|result|waec|bece|wassce/.test(n) ? "Results" : /airtime/.test(n) ? "Airtime" : "Data bundle";
+  if (/mtn/.test(n)) return { bg: "linear-gradient(135deg,#FFE066 0%,#FFCC00 55%,#E6A800 100%)", fg: "#1a1400", tag: "MTN", sub };
+  if (/telecel|vodafone/.test(n)) return { bg: "linear-gradient(135deg,#ff5a5a 0%,#E60000 55%,#9e0000 100%)", fg: "#ffffff", tag: "Telecel", sub };
+  if (/ishare|bigtime|airteltigo|\bat\b|at /.test(n)) return { bg: "linear-gradient(135deg,#4c8dff 0%,#0057B8 55%,#003a7a 100%)", fg: "#ffffff", tag: "AT", sub };
+  if (/checker|result|waec|bece|wassce/.test(n)) return { bg: "linear-gradient(135deg,#34d399 0%,#059669 60%,#065f46 100%)", fg: "#ffffff", tag: "Results", sub: "Checker" };
+  const word = String(name || "?").trim().split(/\s+/)[0].slice(0, 8);
+  return {
+    bg: "linear-gradient(135deg, rgb(var(--c-gold-hi)) 0%, rgb(var(--c-gold)) 55%, rgb(var(--c-gold-dark)) 100%)",
+    fg: "#ffffff",
+    tag: word,
+    sub: "",
+  };
+}
+
 export default function StorefrontPage({ params }: { params: { slug: string } }) {
   const [vendor, setVendor] = useState<any>(null);
   const [cards, setCards] = useState<Card[]>([]);
@@ -38,6 +56,7 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
   const [variantId, setVariantId] = useState<Record<string, string>>({});
   const [paidOrder, setPaidOrder] = useState("");
   const [hasChecker, setHasChecker] = useState(false);
+  const [query, setQuery] = useState("");
 
   // Results Checker button shows only when the admin has services switched on
   useEffect(() => {
@@ -179,7 +198,17 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
     };
   }, [openKey]);
 
-  if (loading) return <main className="p-8 text-center text-indigo-light">Loading...</main>;
+  if (loading)
+    return (
+      <main className="mx-auto max-w-5xl px-4 pb-16">
+        <div className="msp-chrome -mx-4 mb-5 h-40 rounded-b-[2rem]" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-48 animate-pulse rounded-2xl bg-line/60" style={{ animationDelay: i * 120 + "ms" }} />
+          ))}
+        </div>
+      </main>
+    );
   if (notFound)
     return (
       <main className="p-8 text-center">
@@ -196,11 +225,37 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
     return c.variants.find((x) => x.id === variantId[c.key]) || c.variants[0];
   }
 
+  const q = query.trim().toLowerCase();
+  const shown = q ? cards.filter((c) => c.name.toLowerCase().includes(q) || c.variants.some((x) => x.name.toLowerCase().includes(q))) : cards;
+  const initial = String(storeName || "M").trim().charAt(0).toUpperCase();
+
   return (
     <main className="mx-auto max-w-5xl px-4 pb-16">
-      <header className="-mx-4 mb-5 bg-indigo px-5 py-6 text-white shadow-md">
-        <h1 className="text-2xl">{storeName}</h1>
-        <p className="mt-1 text-sm text-white/80">Tap a product to choose and buy</p>
+      <header className="msp-chrome relative -mx-4 mb-5 overflow-hidden rounded-b-[2rem] px-5 pb-6 pt-7 text-white shadow-xl">
+        <span className="msp-drift pointer-events-none absolute -right-10 -top-14 h-48 w-48 rounded-full bg-gold/30 blur-3xl" />
+        <span className="msp-drift-slow pointer-events-none absolute -bottom-16 left-4 h-40 w-40 rounded-full bg-white/10 blur-3xl" />
+        <div className="msp-rise relative flex items-center gap-3">
+          <span className="msp-badge msp-float h-14 w-14 rounded-2xl text-2xl">{initial}</span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-200">Official store</p>
+            <h1 className="truncate text-2xl font-black leading-tight">{storeName}</h1>
+          </div>
+        </div>
+        <div className="msp-rise relative mt-4 flex flex-wrap gap-2 text-[11px] font-bold" style={{ animationDelay: "120ms" }}>
+          <span className="rounded-full bg-white/15 px-3 py-1">{"\u26A1"} Fast delivery</span>
+          <span className="rounded-full bg-white/15 px-3 py-1">{"\u{1F4F1}"} Pay with MoMo</span>
+          <span className="rounded-full bg-white/15 px-3 py-1">{"\u{1F512}"} Secure checkout</span>
+        </div>
+        {cards.length > 6 && (
+          <div className="msp-rise relative mt-4" style={{ animationDelay: "200ms" }}>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search packages, e.g. MTN 5GB"
+              className="w-full rounded-2xl border-0 bg-white/95 px-4 py-3 text-sm font-semibold text-ink shadow-lg outline-none placeholder:text-ink/40"
+            />
+          </div>
+        )}
       </header>
 
       {hasChecker && (
@@ -233,35 +288,60 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
         </p>
       )}
 
+      {q && shown.length === 0 && <p className="py-8 text-center text-sm text-ink/60">Nothing matches &quot;{query}&quot;.</p>}
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {cards.map((c) => {
+        {shown.map((c, i) => {
           const fromPrice = c.variants.length
             ? Math.min(...c.variants.map((x) => x.price))
             : c.directPrice;
           const active = openKey === c.key;
+          const tile = tileFor(c.name);
           return (
             <button
               key={c.key}
               onClick={() => setOpenKey(active ? null : c.key)}
-              className={`overflow-hidden rounded-2xl border bg-white text-left shadow-sm transition active:scale-95 ${
+              className={`msp-rise msp-lift group overflow-hidden rounded-2xl border bg-white text-left shadow-sm ${
                 active ? "border-gold ring-2 ring-gold" : "border-line"
               }`}
+              style={{ animationDelay: Math.min(i, 12) * 55 + "ms" }}
             >
-              <div className="aspect-square w-full bg-paper">
+              <div className="relative aspect-square w-full overflow-hidden bg-paper">
                 {c.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={c.imageUrl} alt={c.name} className="h-full w-full object-cover" />
+                  <img
+                    src={c.imageUrl}
+                    alt={c.name}
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-3xl text-indigo-light/40">
-                    {"\u25A2"}
+                  <div className="relative flex h-full flex-col justify-between p-3" style={{ backgroundImage: tile.bg, color: tile.fg }}>
+                    <span className="msp-drift pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/25 blur-xl" />
+                    <span className="relative text-[10px] font-black uppercase tracking-[0.18em] opacity-80">{tile.sub}</span>
+                    <span className="relative text-3xl font-black leading-none tracking-tight">{tile.tag}</span>
+                    <span className="relative flex gap-1 opacity-70" aria-hidden="true">
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                      <span className="h-1.5 w-3 rounded-full bg-current" />
+                      <span className="h-1.5 w-5 rounded-full bg-current" />
+                    </span>
                   </div>
+                )}
+                {c.variants.length > 1 && (
+                  <span className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">
+                    {c.variants.length} packages
+                  </span>
                 )}
               </div>
               <div className="p-2.5">
                 <div className="line-clamp-2 text-sm font-semibold leading-tight">{c.name}</div>
-                <div className="mt-1 text-sm font-bold text-indigo">
-                  {c.variants.length ? "From " : ""}
-                  {CED} {Number(fromPrice).toFixed(2)}
+                <div className="mt-1 flex items-center justify-between gap-1">
+                  <span className="text-sm font-black text-gold">
+                    {c.variants.length ? "From " : ""}
+                    {CED} {Number(fromPrice).toFixed(2)}
+                  </span>
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gold text-xs text-white transition-transform duration-300 group-hover:translate-x-0.5">
+                    {"\u203A"}
+                  </span>
                 </div>
               </div>
             </button>
@@ -320,15 +400,16 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
                     )}
                     {open.variants.length > 0 ? (
                       <div className="grid grid-cols-2 gap-2">
-                        {open.variants.map((x) => {
+                        {open.variants.map((x, i) => {
                           const on = selectedVariant(open)?.id === x.id;
                           return (
                             <button
                               key={x.id}
                               onClick={() => setVariantId({ ...variantId, [open.key]: x.id })}
-                              className={`rounded-2xl border-2 p-3 text-left ${
-                                on ? "border-gold bg-paper shadow-md" : "border-line bg-white"
+                              className={`msp-rise rounded-2xl border-2 p-3 text-left transition-all duration-300 ${
+                                on ? "scale-[1.02] border-gold bg-paper shadow-md" : "border-line bg-white"
                               }`}
+                              style={{ animationDelay: 80 + Math.min(i, 12) * 35 + "ms" }}
                             >
                               <div className="text-base font-extrabold leading-tight">{x.name}</div>
                               <div className={`mt-1 text-sm font-bold ${on ? "text-gold" : "text-ink/70"}`}>
@@ -371,6 +452,10 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
           </div>,
           document.body
         )}
+
+      <footer className="mt-10 text-center text-[11px] font-semibold text-ink/40">
+        Powered by Mayn Sales Point
+      </footer>
     </main>
   );
 }

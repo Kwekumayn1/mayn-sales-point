@@ -2,7 +2,115 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ===== Mayn Sales Point: Ruby chrome theme (black & red, polished) ===== */
+/* ===== Mayn Sales Point themes =====
+   Every colour below comes from these variables, so a theme is one block.
+   Values are "R G B" so Tailwind can add see-through versions (bg-gold/20).
+   The picker sets <html data-theme="..."> and remembers it on the phone. */
+:root,
+[data-theme="ruby"] {
+  --c-ink: 18 18 22;
+  --c-gold: 229 23 47;        /* main accent (buttons, highlights) */
+  --c-gold-dark: 181 0 26;
+  --c-gold-hi: 255 58 80;     /* bright top of glossy buttons */
+  --c-indigo: 22 22 27;
+  --c-indigo-light: 43 43 51;
+  --c-leaf: 14 159 110;
+  --c-line: 236 227 229;
+  --c-paper: 255 244 245;
+  --c-label: 254 202 202;     /* small labels on dark chrome */
+  --c-glow: 255 36 64;        /* light that glows on chrome */
+  --chrome-a: #070709;
+  --chrome-b: #1b1b22;
+  --chrome-c: #4a0b16;
+  --page-top: #fff7f8;
+}
+[data-theme="silver"] {
+  --c-ink: 21 23 26;
+  --c-gold: 31 111 235;
+  --c-gold-dark: 22 82 196;
+  --c-gold-hi: 75 141 248;
+  --c-indigo: 26 29 34;
+  --c-indigo-light: 60 66 78;
+  --c-line: 221 225 231;
+  --c-paper: 243 244 246;
+  --c-label: 199 210 254;
+  --c-glow: 140 180 255;
+  --chrome-a: #15181d;
+  --chrome-b: #3b414c;
+  --chrome-c: #1f2a3d;
+  --page-top: #f4f6f9;
+}
+[data-theme="gold"] {
+  --c-ink: 26 20 8;
+  --c-gold: 184 136 24;
+  --c-gold-dark: 128 94 18;
+  --c-gold-hi: 243 210 122;
+  --c-indigo: 14 12 8;
+  --c-indigo-light: 42 34 16;
+  --c-line: 234 223 191;
+  --c-paper: 251 247 236;
+  --c-label: 247 231 161;
+  --c-glow: 212 175 55;
+  --chrome-a: #050505;
+  --chrome-b: #1d170a;
+  --chrome-c: #3d2e0b;
+  --page-top: #fdf9ee;
+}
+[data-theme="emerald"] {
+  --c-ink: 4 20 15;
+  --c-gold: 5 150 105;
+  --c-gold-dark: 4 120 87;
+  --c-gold-hi: 52 211 153;
+  --c-indigo: 4 20 15;
+  --c-indigo-light: 11 59 44;
+  --c-leaf: 22 163 74;
+  --c-line: 207 231 220;
+  --c-paper: 238 248 243;
+  --c-label: 167 243 208;
+  --c-glow: 16 185 129;
+  --chrome-a: #03100c;
+  --chrome-b: #0b3b2c;
+  --chrome-c: #06281e;
+  --page-top: #f1faf6;
+}
+[data-theme="violet"] {
+  --c-ink: 22 14 40;
+  --c-gold: 124 58 237;
+  --c-gold-dark: 91 33 182;
+  --c-gold-hi: 167 139 250;
+  --c-indigo: 15 10 31;
+  --c-indigo-light: 46 32 84;
+  --c-line: 228 221 247;
+  --c-paper: 245 243 255;
+  --c-label: 221 214 254;
+  --c-glow: 167 139 250;
+  --chrome-a: #0b0718;
+  --chrome-b: #1e1538;
+  --chrome-c: #3b1a6b;
+  --page-top: #f8f6ff;
+}
+[data-theme="ocean"] {
+  --c-ink: 6 26 38;
+  --c-gold: 8 145 178;
+  --c-gold-dark: 14 116 144;
+  --c-gold-hi: 103 232 249;
+  --c-indigo: 5 22 33;
+  --c-indigo-light: 12 52 74;
+  --c-line: 207 230 238;
+  --c-paper: 239 249 252;
+  --c-label: 165 243 252;
+  --c-glow: 34 211 238;
+  --chrome-a: #031018;
+  --chrome-b: #0c2f45;
+  --chrome-c: #073b4c;
+  --page-top: #f2fbfd;
+}
+
+/* Theme change: colours glide instead of jumping */
+html.msp-theme-switch,
+html.msp-theme-switch * {
+  transition: background-color 0.5s ease, color 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease !important;
+}
 
 html {
   -webkit-text-size-adjust: 100%;
@@ -12,11 +120,11 @@ html {
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
     "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
-  color: #121216;
+  color: rgb(var(--c-ink));
   background:
-    radial-gradient(900px 420px at 0% -10%, rgba(229, 23, 47, 0.10) 0%, rgba(229, 23, 47, 0) 60%),
-    radial-gradient(800px 420px at 100% 0%, rgba(22, 22, 27, 0.07) 0%, rgba(22, 22, 27, 0) 55%),
-    linear-gradient(180deg, #fff7f8 0%, #ffffff 55%);
+    radial-gradient(900px 420px at 0% -10%, rgb(var(--c-gold) / 0.10) 0%, rgb(var(--c-gold) / 0) 60%),
+    radial-gradient(800px 420px at 100% 0%, rgb(var(--c-indigo) / 0.07) 0%, rgb(var(--c-indigo) / 0) 55%),
+    linear-gradient(180deg, var(--page-top) 0%, #ffffff 55%);
   background-attachment: fixed;
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
@@ -32,7 +140,7 @@ h1 {
 }
 
 ::selection {
-  background: #e5172f;
+  background: rgb(var(--c-gold));
   color: #ffffff;
 }
 
@@ -44,12 +152,12 @@ h1 {
 }
 .msp-chrome,
 .bg-indigo {
-  background-color: #141418;
+  background-color: var(--chrome-b);
   background-image:
     linear-gradient(115deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0) 62%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 42%),
-    radial-gradient(520px 200px at 0% 0%, rgba(255, 36, 64, 0.55), rgba(229, 23, 47, 0) 70%),
-    linear-gradient(135deg, #070709 0%, #1b1b22 50%, #4a0b16 100%);
+    radial-gradient(520px 200px at 0% 0%, rgb(var(--c-glow) / 0.55), rgb(var(--c-glow) / 0) 70%),
+    linear-gradient(135deg, var(--chrome-a) 0%, var(--chrome-b) 50%, var(--chrome-c) 100%);
   background-size: 260% 100%, 100% 100%, 100% 100%, 100% 100%;
   background-repeat: no-repeat;
   animation: msp-sheen 7s ease-in-out infinite;
@@ -57,7 +165,7 @@ h1 {
 /* Edge gloss; :where keeps it weaker than shadow-/ring- classes on the element */
 :where(.msp-chrome, .bg-indigo) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.4),
-    0 10px 30px rgba(58, 10, 18, 0.22);
+    0 10px 30px rgb(var(--c-indigo) / 0.22);
 }
 .bg-indigo:hover,
 .hover\:bg-indigo-light:hover {
@@ -68,24 +176,24 @@ h1 {
 .bg-gold {
   background-image:
     linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0) 52%),
-    linear-gradient(180deg, #ff3a50 0%, #e5172f 50%, #a80018 100%);
+    linear-gradient(180deg, rgb(var(--c-gold-hi)) 0%, rgb(var(--c-gold)) 50%, rgb(var(--c-gold-dark)) 100%);
   color: #ffffff !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(90, 0, 12, 0.45),
-    0 8px 22px rgba(229, 23, 47, 0.34);
-  text-shadow: 0 1px 1px rgba(90, 0, 12, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 8px 22px rgb(var(--c-gold) / 0.34);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
   font-weight: 800;
 }
 .bg-gold:hover,
 .hover\:bg-gold-dark:hover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(90, 0, 12, 0.45),
-    0 12px 30px rgba(229, 23, 47, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 12px 30px rgb(var(--c-gold) / 0.5);
   filter: brightness(1.06);
 }
 .bg-gold * {
   color: inherit;
 }
 .bg-gold\/20 {
-  background-color: rgba(229, 23, 47, 0.12);
+  background-color: rgb(var(--c-gold) / 0.12);
 }
 
 /* Brand badge (the red "M") */
@@ -102,8 +210,8 @@ h1 {
   color: #fff;
   background-image:
     linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 50%),
-    linear-gradient(135deg, #ff3b4a, #a8001a);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgba(229, 23, 47, 0.45);
+    linear-gradient(135deg, rgb(var(--c-gold-hi)), rgb(var(--c-gold-dark)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgb(var(--c-gold) / 0.45);
 }
 
 /* ----- Menu ----- */
@@ -112,7 +220,7 @@ h1 {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.18em;
-  color: rgba(181, 0, 26, 0.75);
+  color: rgb(var(--c-gold-dark) / 0.75);
 }
 .msp-nav {
   transition: background-color 0.2s ease, transform 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
@@ -123,8 +231,8 @@ h1 {
 .msp-nav-active {
   background-image:
     linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 50%),
-    linear-gradient(135deg, #ff2a40, #a80018);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 20px rgba(229, 23, 47, 0.32);
+    linear-gradient(135deg, rgb(var(--c-gold-hi)), rgb(var(--c-gold-dark)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 20px rgb(var(--c-gold) / 0.32);
 }
 
 /* ----- Smooth everything ----- */
@@ -149,18 +257,18 @@ button {
 input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
-  border-color: #e7dcdf;
+  border-color: rgb(var(--c-line));
 }
 input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: #e5172f !important;
-  box-shadow: 0 0 0 3px rgba(229, 23, 47, 0.18);
+  border-color: rgb(var(--c-gold)) !important;
+  box-shadow: 0 0 0 3px rgb(var(--c-gold) / 0.18);
 }
 input[type="checkbox"],
 input[type="radio"] {
-  accent-color: #e5172f;
+  accent-color: rgb(var(--c-gold));
 }
 
 /* Cards: soft shadow, lift a little on hover */
@@ -168,25 +276,25 @@ input[type="radio"] {
 .rounded-3xl.bg-white,
 .rounded-xl.bg-white.border,
 .rounded-2xl.border.bg-white {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(181, 0, 26, 0.06),
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgb(var(--c-gold-dark) / 0.06),
     0 1px 2px rgba(18, 18, 22, 0.04), 0 8px 24px rgba(18, 18, 22, 0.06);
   transition: box-shadow 0.25s ease, transform 0.25s ease;
 }
 @media (hover: hover) {
   .rounded-2xl.bg-white:hover,
   .rounded-3xl.bg-white:hover {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(229, 23, 47, 0.14),
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgb(var(--c-gold) / 0.14),
       0 2px 4px rgba(18, 18, 22, 0.05), 0 14px 34px rgba(18, 18, 22, 0.1);
   }
 }
 
 /* Links in text */
 a.underline {
-  text-decoration-color: rgba(229, 23, 47, 0.55);
+  text-decoration-color: rgb(var(--c-gold) / 0.55);
   text-underline-offset: 3px;
 }
 a.text-indigo:hover {
-  color: #e5172f;
+  color: rgb(var(--c-gold));
 }
 
 /* ----- Page transitions ----- */
@@ -302,6 +410,69 @@ body > div > main:not(.msp) {
 .msp-lift:hover { transform: translateY(-2px); }
 .msp-lift:active { transform: scale(0.97); }
 
+/* ----- Every dashboard page (vendor and admin) gets these automatically ----- */
+/* A short theme-coloured bar grows under each page title */
+.msp-page main h1:first-of-type::after {
+  content: "";
+  display: block;
+  width: 44px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background-image: linear-gradient(90deg, rgb(var(--c-gold-hi)), rgb(var(--c-gold-dark)));
+  transform-origin: left;
+  animation: msp-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.15s backwards;
+}
+.msp-chrome h1:first-of-type::after,
+.msp-page main .msp-chrome h1::after {
+  display: none;
+}
+/* Rows in lists and tables drift in one after another */
+@keyframes msp-row-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: none; }
+}
+.msp-page main .divide-y > *,
+.msp-page main tbody > tr {
+  animation: msp-row-in 0.45s ease backwards;
+}
+.msp-page main .divide-y > :nth-child(2), .msp-page main tbody > tr:nth-child(2) { animation-delay: 0.04s; }
+.msp-page main .divide-y > :nth-child(3), .msp-page main tbody > tr:nth-child(3) { animation-delay: 0.08s; }
+.msp-page main .divide-y > :nth-child(4), .msp-page main tbody > tr:nth-child(4) { animation-delay: 0.12s; }
+.msp-page main .divide-y > :nth-child(5), .msp-page main tbody > tr:nth-child(5) { animation-delay: 0.16s; }
+.msp-page main .divide-y > :nth-child(6), .msp-page main tbody > tr:nth-child(6) { animation-delay: 0.2s; }
+.msp-page main .divide-y > :nth-child(n + 7), .msp-page main tbody > tr:nth-child(n + 7) { animation-delay: 0.24s; }
+@media (hover: hover) {
+  .msp-page main tbody > tr:hover { background-color: rgb(var(--c-gold) / 0.04); }
+}
+/* Tables: clearer header row */
+.msp-page main thead th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgb(var(--c-ink) / 0.55);
+}
+/* Main buttons get a slow light sweep, like the chrome */
+/* :where keeps this weaker than "absolute" etc. on the element */
+:where(.rounded-pill.bg-gold, .rounded-full.bg-gold) {
+  position: relative;
+  overflow: hidden;
+}
+.rounded-pill.bg-gold::after,
+.rounded-full.bg-gold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%);
+  background-size: 250% 100%;
+  animation: msp-btn-sweep 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes msp-btn-sweep {
+  0%, 60% { background-position: 150% 0; }
+  100% { background-position: -50% 0; }
+}
+
 /* Christmas badge: gentle swing */
 @keyframes msp-xmas-swing {
   0%, 100% { transform: rotate(-6deg); }
@@ -311,14 +482,14 @@ body > div > main:not(.msp) {
   animation: msp-xmas-swing 2.4s ease-in-out infinite;
 }
 
-/* Thin red scrollbar on desktop */
+/* Thin scrollbar in the theme colour on desktop */
 @media (hover: hover) {
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(229, 23, 47, 0.35);
+    background: rgb(var(--c-gold) / 0.35);
     border-radius: 999px;
     border: 2px solid transparent;
     background-clip: content-box;

@@ -11,6 +11,7 @@ import { NavIcon, WalletChip, useWalletBalance } from "./nav-icons";
 import ManagerEarnings from "./manager-earnings";
 import GrowAlert from "./grow-alert";
 import XmasWidget from "./xmas-widget";
+import ThemePicker from "../theme-picker";
 
 type Item = { href: string; label: string };
 
@@ -262,7 +263,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="flex min-w-0 items-center gap-3">
             <span className="msp-badge">M</span>
             <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-300">Mayn Sales Point</div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-200">Mayn Sales Point</div>
               <div className="mt-0.5 truncate text-lg font-extrabold">{name || "Welcome"}</div>
               <WalletChip balance={walletBal} big />
             </div>
@@ -311,6 +312,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           )}
         </nav>
 
+        <div className="border-t border-line px-5 py-4">
+          <ThemePicker />
+        </div>
         <div className="border-t border-line px-5 py-4">
           <LogoutButton />
         </div>

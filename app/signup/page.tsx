@@ -3,6 +3,29 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import AuthBackdrop from "../auth-backdrop";
+import ThemePicker from "../theme-picker";
+
+// Animated dark page with a white card in the middle (same look as login)
+function Shell(props: { children?: React.ReactNode }) {
+  return (
+    <main className="msp">
+      <AuthBackdrop />
+      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 py-10">
+        <Link href="/login" className="msp-up flex items-center gap-2 text-white">
+          <span className="msp-badge">M</span>
+          <span className="text-lg font-extrabold tracking-tight">Mayn Sales Point</span>
+        </Link>
+        <div className="msp-up mt-6 rounded-3xl bg-white p-6 text-ink shadow-2xl" style={{ animationDelay: "120ms" }}>
+          {props.children}
+        </div>
+        <div className="msp-up mt-6 flex justify-center" style={{ animationDelay: "240ms" }}>
+          <ThemePicker dark compact />
+        </div>
+      </div>
+    </main>
+  );
+}
 
 export default function SignupPage() {
   const [fullName, setFullName] = useState("");
@@ -103,62 +126,69 @@ export default function SignupPage() {
 
   if (!ready) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-        <p className="text-sm text-ink/60">Loading…</p>
-      </main>
+      <Shell>
+        <div className="space-y-3">
+          <div className="h-6 w-2/3 animate-pulse rounded-lg bg-line" />
+          <div className="h-10 animate-pulse rounded-xl bg-line/70" />
+          <div className="h-10 animate-pulse rounded-xl bg-line/50" />
+        </div>
+      </Shell>
     );
   }
 
   if (teamCode && teamInfo && !teamInfo.ok) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-        <h1 className="font-display text-2xl text-indigo">This team link is not valid</h1>
+      <Shell>
+        <h1 className="text-2xl font-black text-ink">This team link is not valid</h1>
         <p className="mt-3 text-sm text-ink/70">
           Ask the person who shared it for a new link. If you already have an account, please log in.
         </p>
-        <Link href="/login" className="mt-6 text-sm font-medium text-indigo underline">
+        <Link href="/login" className="mt-6 block w-full rounded-pill bg-gold py-3 text-center text-sm font-extrabold text-white">
           Go to login
         </Link>
-      </main>
+      </Shell>
     );
   }
 
   if (!refCode && !teamCode) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-        <h1 className="font-display text-2xl text-indigo">Registration is by invitation only</h1>
+      <Shell>
+        <h1 className="text-2xl font-black text-ink">Registration is by invitation only</h1>
         <p className="mt-3 text-sm text-ink/70">
           New accounts can only be created through a vendor's invitation link.
           If you already have an account, please log in.
         </p>
-        <Link href="/login" className="mt-6 text-sm font-medium text-indigo underline">
+        <Link href="/login" className="mt-6 block w-full rounded-pill bg-gold py-3 text-center text-sm font-extrabold text-white">
           Go to login
         </Link>
-      </main>
+      </Shell>
     );
   }
 
   if (done) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-        <h1 className="font-display text-2xl text-indigo">Account created</h1>
+      <Shell>
+        <div className="msp-float mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-leaf text-2xl text-white">
+          {"\u2713"}
+        </div>
+        <h1 className="mt-4 text-center text-2xl font-black text-ink">Account created</h1>
         <p className="mt-3 text-sm text-ink/70">
           Your account is ready. Log in with your email and password to enter your account.
         </p>
         <Link
           href="/login"
-          className="mt-6 block w-full rounded-pill bg-indigo py-3 text-center text-sm font-medium text-white hover:bg-indigo-light"
+          className="mt-6 block w-full rounded-pill bg-gold py-3.5 text-center text-base font-extrabold text-white"
         >
           Log in now
         </Link>
-      </main>
+      </Shell>
     );
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
-      <Link href="/login" className="font-display text-lg text-indigo">Mayn Sales Point</Link>
-      <h1 className="mt-8 font-display text-2xl text-indigo">Create your account</h1>
+    <Shell>
+      <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-gold">Join and start selling</p>
+      <h1 className="mt-1 text-2xl font-black text-ink">Create your account</h1>
       {teamCode && teamInfo && teamInfo.ok ? (
         <p className="mt-2 text-xs text-leaf">
           You&apos;re joining {teamInfo.inviter || "your leader"}&apos;s team as a{" "}
@@ -170,16 +200,16 @@ export default function SignupPage() {
         </p>
       )}
 
-      <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         <div>
-          <label className="text-sm font-medium">Business name</label>
+          <label className="text-sm font-extrabold text-ink">Business name</label>
           <input
             required
             maxLength={24}
             placeholder="e.g. Ama Data Hub"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
+            className="mt-1 w-full rounded-xl border-2 border-line bg-white px-4 py-3 text-base font-semibold text-ink outline-none"
           />
           <p className="mt-1 text-xs text-ink/50">
             Shown on your store and USSD. Letters, numbers, spaces and &amp; . - &apos; only (max 24).
@@ -196,35 +226,35 @@ export default function SignupPage() {
           )}
         </div>
         <div>
-          <label className="text-sm font-medium">Phone number</label>
+          <label className="text-sm font-extrabold text-ink">Phone number</label>
           <input
             required
             type="tel"
             placeholder="024XXXXXXX"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
+            className="mt-1 w-full rounded-xl border-2 border-line bg-white px-4 py-3 text-base font-semibold text-ink outline-none"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Email</label>
+          <label className="text-sm font-extrabold text-ink">Email</label>
           <input
             required
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
+            className="mt-1 w-full rounded-xl border-2 border-line bg-white px-4 py-3 text-base font-semibold text-ink outline-none"
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Password</label>
+          <label className="text-sm font-extrabold text-ink">Password</label>
           <input
             required
             type="password"
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full border border-line px-3 py-2 text-sm outline-none focus:border-indigo"
+            className="mt-1 w-full rounded-xl border-2 border-line bg-white px-4 py-3 text-base font-semibold text-ink outline-none"
           />
         </div>
 
@@ -233,17 +263,17 @@ export default function SignupPage() {
         <button
           type="submit"
           disabled={loading || (nameCheck !== null && !nameCheck.ok)}
-          className="w-full rounded-pill bg-indigo py-3 text-sm font-medium text-white hover:bg-indigo-light disabled:opacity-60"
+          className="w-full rounded-pill bg-gold py-4 text-base font-extrabold text-white disabled:opacity-60"
         >
           {loading ? "Creating account…" : "Create account"}
         </button>
       </form>
 
-      <p className="mt-6 text-sm text-ink/60">
+      <p className="mt-6 text-center text-sm text-ink/60">
         Already have an account?{" "}
-        <Link href="/login" className="font-medium text-indigo underline">Log in</Link>
+        <Link href="/login" className="font-bold text-gold underline">Log in</Link>
       </p>
-    </main>
+    </Shell>
   );
 }
 

@@ -11,7 +11,7 @@ const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
 // Kente-style stripe in the colours of the Ghana flag
 const KENTE =
-  "linear-gradient(90deg, #ff2a40 0%, #b5001a 50%, #16161b 100%)";
+  "linear-gradient(90deg, rgb(var(--c-gold-hi)) 0%, rgb(var(--c-gold-dark)) 50%, var(--chrome-b) 100%)";
 
 export default function ProfitCard(props: {
   profit: number;
@@ -74,7 +74,7 @@ export default function ProfitCard(props: {
       {/* Profit wallet */}
       <div
         className="msp-rise msp-lift relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #ff2a40 0%, #e5172f 45%, #a8001a 100%)", animationDelay: "60ms" }}
+        style={{ backgroundImage: "linear-gradient(135deg, rgb(var(--c-gold-hi)) 0%, rgb(var(--c-gold)) 45%, rgb(var(--c-gold-dark)) 100%)", animationDelay: "60ms" }}
       >
         <div className="msp-drift absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
         <div className="msp-drift-slow absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/5" />
@@ -98,7 +98,7 @@ export default function ProfitCard(props: {
                 setError("");
               }}
               className="rounded-full px-5 py-2 text-sm font-bold active:scale-95"
-              style={{ background: "#FFFFFF", color: "#B5001A" }}
+              style={{ background: "#FFFFFF", color: "rgb(var(--c-gold-dark))" }}
             >
               {open ? "Close" : "Withdraw"}
             </button>
@@ -113,7 +113,7 @@ export default function ProfitCard(props: {
       {/* Purchase wallet */}
       <div
         className="msp-rise msp-lift relative overflow-hidden rounded-3xl p-5 pb-7 text-white shadow-lg"
-        style={{ backgroundImage: "linear-gradient(135deg, #2B2B33 0%, #111827 100%)", animationDelay: "140ms" }}
+        style={{ backgroundImage: "linear-gradient(135deg, var(--chrome-b) 0%, var(--chrome-a) 100%)", animationDelay: "140ms" }}
       >
         <div
           className="msp-drift absolute -right-8 -top-8 h-32 w-32 rounded-full"
@@ -123,7 +123,7 @@ export default function ProfitCard(props: {
           <p className="text-xs font-semibold uppercase tracking-wide text-white/60">
             Purchase wallet
           </p>
-          <p className="mt-2 font-display text-3xl" style={{ color: "#FF6B78" }}>
+          <p className="mt-2 font-display text-3xl" style={{ color: "rgb(var(--c-gold-hi))" }}>
             <CountUp value={props.purchase} decimals={2} prefix="GHS " />
           </p>
           <p className="mt-1 text-xs text-white/60">
@@ -133,7 +133,7 @@ export default function ProfitCard(props: {
             <Link
               href="/dashboard/wallet"
               className="rounded-full border px-5 py-2 text-sm font-bold active:scale-95"
-              style={{ borderColor: "#FF6B78", color: "#FF6B78" }}
+              style={{ borderColor: "rgb(var(--c-gold-hi))", color: "rgb(var(--c-gold-hi))" }}
             >
               Top up
             </Link>

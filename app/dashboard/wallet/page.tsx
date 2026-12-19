@@ -208,7 +208,7 @@ export default function WalletPage() {
       <section className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="msp-rise" style={{ animationDelay: "60ms" }}>
         <div className="msp-chrome relative h-full overflow-hidden rounded-3xl p-5 text-white shadow-xl">
-          <span className="msp-drift pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-red-500/25 blur-2xl" />
+          <span className="msp-drift pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-gold/25 blur-2xl" />
           <span className="msp-drift-slow pointer-events-none absolute -bottom-14 left-6 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
           <p className="relative flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-red-200">
             <span className="msp-breathe inline-block h-1.5 w-1.5 rounded-full bg-red-300" />

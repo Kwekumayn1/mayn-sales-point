@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import AuthBackdrop from "../auth-backdrop";
+import ThemePicker from "../theme-picker";
 
 const RESEND_SECONDS = 60;
 
@@ -15,44 +17,9 @@ const LINES = [
 ];
 const CHIPS = ["MTN data", "Telecel", "AirtelTigo", "Results checker", "USSD store", "SMS marketing", "Ad maker", "Profit wallet"];
 
-const CSS = `
-.msp{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;width:100%;overflow:hidden;background:#07070a;color:#fff}
-.msp-bg{position:absolute;inset:0;z-index:-1;overflow:hidden}
-.msp-blob{position:absolute;border-radius:50%;filter:blur(60px);opacity:.75;animation:msp-float 14s ease-in-out infinite}
-.msp-b1{width:420px;height:420px;background:#e11d2e;top:-120px;left:-120px}
-.msp-b2{width:360px;height:360px;background:#7f0010;bottom:-120px;right:-100px;animation-delay:-5s}
-.msp-b3{width:260px;height:260px;background:#ff4d3d;top:40%;left:55%;opacity:.35;animation-delay:-9s}
-.msp-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%)}
-.msp-coin{position:absolute;bottom:-40px;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#3b0006;background:radial-gradient(circle at 30% 30%,#ffd27a,#f2a516 60%,#b8740a);box-shadow:0 0 18px rgba(255,190,60,.55);animation:msp-rise linear infinite;opacity:0}
-@keyframes msp-float{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(40px,30px) scale(1.1)}66%{transform:translate(-30px,20px) scale(.95)}}
-@keyframes msp-rise{0%{transform:translateY(0) rotate(0);opacity:0}10%{opacity:.95}85%{opacity:.8}100%{transform:translateY(-110vh) rotate(360deg);opacity:0}}
-.msp-shine{background:linear-gradient(90deg,#ff2d3d,#ff8a3d,#fff,#ff2d3d);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:msp-shine 5s linear infinite}
-@keyframes msp-shine{to{background-position:300% 0}}
-.msp-line{animation:msp-in .6s ease both}
-@keyframes msp-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.msp-up{animation:msp-in .8s ease both}
-.msp-track{display:flex;gap:10px;width:max-content;animation:msp-marquee 22s linear infinite}
-@keyframes msp-marquee{to{transform:translateX(-50%)}}
-.msp-card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
-.msp-input{width:100%;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:14px;padding:14px 16px;font-size:16px;outline:none;transition:border-color .2s,box-shadow .2s}
-.msp-input:focus{border-color:#ff3b4a;box-shadow:0 0 0 3px rgba(255,59,74,.25)}
-.msp-btn{position:relative;width:100%;border-radius:999px;padding:18px;font-size:19px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:linear-gradient(135deg,#ff1f35,#b5001a);box-shadow:0 10px 30px rgba(255,31,53,.45);animation:msp-pulse 2.2s ease-in-out infinite;overflow:hidden}
-.msp-btn::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-20deg);animation:msp-sweep 3s ease-in-out infinite}
-.msp-btn:disabled{opacity:.7;animation:none}
-@keyframes msp-pulse{0%,100%{box-shadow:0 10px 30px rgba(255,31,53,.45)}50%{box-shadow:0 10px 45px rgba(255,31,53,.85)}}
-@keyframes msp-sweep{0%{left:-60%}60%,100%{left:130%}}
-@media (prefers-reduced-motion:reduce){.msp *{animation:none!important}}
-`;
 
-const COINS = [
-  { left: "6%", size: 26, dur: 11, delay: 0 },
-  { left: "18%", size: 20, dur: 14, delay: 3 },
-  { left: "32%", size: 30, dur: 12, delay: 6 },
-  { left: "48%", size: 22, dur: 15, delay: 1.5 },
-  { left: "63%", size: 28, dur: 13, delay: 4.5 },
-  { left: "77%", size: 20, dur: 16, delay: 8 },
-  { left: "90%", size: 26, dur: 12, delay: 2 },
-];
+
+
 
 export default function LoginPage() {
   const router = useRouter();
@@ -123,35 +90,11 @@ export default function LoginPage() {
     void sendReset(target);
   }
 
-  const background = (
-    <div className="msp-bg" aria-hidden="true">
-      <div className="msp-blob msp-b1" />
-      <div className="msp-blob msp-b2" />
-      <div className="msp-blob msp-b3" />
-      <div className="msp-grid" />
-      {COINS.map((c, i) => (
-        <span
-          key={i}
-          className="msp-coin"
-          style={{
-            left: c.left,
-            width: c.size,
-            height: c.size,
-            animationDuration: c.dur + "s",
-            animationDelay: c.delay + "s",
-          }}
-        >
-          {"₵"}
-        </span>
-      ))}
-    </div>
-  );
+  const background = <AuthBackdrop />;
 
   const brand = (
     <div className="flex items-center gap-2">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-red-500 to-red-800 text-lg font-black shadow-lg shadow-red-900/50">
-        M
-      </span>
+      <span className="msp-badge">M</span>
       <span className="text-lg font-extrabold tracking-tight">Mayn Sales Point</span>
     </div>
   );
@@ -160,7 +103,6 @@ export default function LoginPage() {
   if (resetSentTo) {
     return (
       <main className="msp">
-        <style dangerouslySetInnerHTML={{ __html: CSS }} />
         {background}
         <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
           {brand}
@@ -205,14 +147,13 @@ export default function LoginPage() {
 
   return (
     <main className="msp">
-      <style dangerouslySetInnerHTML={{ __html: CSS }} />
       {background}
 
       <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-10">
         {brand}
 
         <div className="msp-up mt-8">
-          <p className="text-xs font-bold uppercase tracking-[0.25em] text-red-400">Ghana&apos;s reseller platform</p>
+          <p className="msp-kicker text-xs font-bold uppercase tracking-[0.25em]">Ghana&apos;s reseller platform</p>
           <h1 className="mt-3 text-[44px] font-black leading-[1.02] tracking-tight">
             <span className="msp-shine">Make money.</span>
             <br />
@@ -228,7 +169,7 @@ export default function LoginPage() {
             {CHIPS.concat(CHIPS).map((c, i) => (
               <span
                 key={i}
-                className="whitespace-nowrap rounded-full border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-100"
+                className="msp-chip whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold"
               >
                 {c}
               </span>
@@ -285,6 +226,9 @@ export default function LoginPage() {
         <p className="mt-6 text-center text-xs text-white/40">
           Data &bull; Results checkers &bull; USSD &bull; SMS &mdash; one account, real profit.
         </p>
+        <div className="msp-up mt-6 flex justify-center">
+          <ThemePicker dark compact />
+        </div>
       </div>
     </main>
   );

@@ -175,7 +175,7 @@ export default function AdminWalletsPage() {
       <section className="mt-4 grid grid-cols-2 gap-3">
         <div className="msp-rise" style={{ animationDelay: "60ms" }}>
           <div className="msp-chrome relative h-full overflow-hidden rounded-3xl p-4 text-white">
-            <span className="msp-drift pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-red-500/25 blur-2xl" />
+            <span className="msp-drift pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-gold/25 blur-2xl" />
             <p className="relative flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-red-200">
               {live.length > 0 && <span className="msp-breathe inline-block h-2 w-2 rounded-full bg-amber-300" />}
               Waiting now

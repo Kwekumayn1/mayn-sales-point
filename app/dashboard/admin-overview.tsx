@@ -91,7 +91,7 @@ export default async function AdminOverview() {
               }
             >
               {i === 0 && (
-                <span className="msp-drift pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-red-500/25 blur-2xl" />
+                <span className="msp-drift pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-gold/25 blur-2xl" />
               )}
               <p
                 className={
