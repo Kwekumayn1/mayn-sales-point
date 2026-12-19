@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import ProfitCard from "./profit-card";
 import CopyButton from "./copy-button";
 import AdminOverview from "./admin-overview";
@@ -145,8 +146,8 @@ export default async function DashboardPage() {
     db.from("storefronts").select("storefront_slug").eq("vendor_id", user.id).maybeSingle(),
   ]);
 
-  const ordersToday = typeof todayRes.count === "number" ? todayRes.count : 0;
-  const paidOrders = typeof paidRes.count === "number" ? paidRes.count : 0;
+  let ordersToday = typeof todayRes.count === "number" ? todayRes.count : 0;
+  let paidOrders = typeof paidRes.count === "number" ? paidRes.count : 0;
   const smsUnits = typeof smsRes.data === "number" ? smsRes.data : 0;
   const ussdSessions = typeof ussdRes.data === "number" ? ussdRes.data : 0;
   const level: number | null = typeof levelRes.data === "number" ? levelRes.data : null;
@@ -157,6 +158,21 @@ export default async function DashboardPage() {
 
   const role = String(profile?.role ?? "");
   const isAdmin = role === "admin" || role === "super_admin";
+
+  // Admins: order counts for the whole site (all vendors), not their own account
+  if (isAdmin) {
+    const all: any = createAdminClient();
+    const [allToday, allPaidToday] = await Promise.all([
+      all.from("orders").select("id", { count: "exact", head: true }).gte("created_at", startOfDay.toISOString()),
+      all
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .gte("created_at", startOfDay.toISOString())
+        .in("status", ["paid", "processed", "delivered", "completed"]),
+    ]);
+    if (typeof allToday.count === "number") ordersToday = allToday.count;
+    if (typeof allPaidToday.count === "number") paidOrders = allPaidToday.count;
+  }
   const roleLabel = isAdmin ? (role === "super_admin" ? "Super Admin" : "Admin") : "Vendor";
 
   const fullName = String(profile?.full_name ?? "").trim();
@@ -188,8 +204,8 @@ export default async function DashboardPage() {
     isAdmin || level === 1 ? VENDOR_ACTIONS.concat(LEVEL1_ACTIONS) : VENDOR_ACTIONS;
 
   const stats = [
-    { label: "Orders today", value: ordersToday.toLocaleString(), color: "#E5172F" },
-    { label: "Paid orders", value: paidOrders.toLocaleString(), color: "#0E9F6E" },
+    { label: isAdmin ? "Orders today (all)" : "Orders today", value: ordersToday.toLocaleString(), color: "#E5172F" },
+    { label: isAdmin ? "Paid today (all)" : "Paid orders", value: paidOrders.toLocaleString(), color: "#0E9F6E" },
     { label: "SMS units left", value: smsUnits.toLocaleString(), color: "#16161B" },
     { label: "USSD sessions left", value: ussdSessions.toLocaleString(), color: "#111827" },
   ];

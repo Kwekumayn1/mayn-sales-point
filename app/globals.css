@@ -267,6 +267,15 @@ body > div > main:not(.msp) {
   animation: msp-tv-bob 2.6s ease-in-out infinite;
 }
 
+/* Christmas badge: gentle swing */
+@keyframes msp-xmas-swing {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+.msp-xmas {
+  animation: msp-xmas-swing 2.4s ease-in-out infinite;
+}
+
 /* Thin red scrollbar on desktop */
 @media (hover: hover) {
   ::-webkit-scrollbar {

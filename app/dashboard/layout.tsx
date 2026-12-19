@@ -10,6 +10,7 @@ import LogoutButton from "./logout-button";
 import { NavIcon, WalletChip, useWalletBalance } from "./nav-icons";
 import ManagerEarnings from "./manager-earnings";
 import GrowAlert from "./grow-alert";
+import XmasWidget from "./xmas-widget";
 
 type Item = { href: string; label: string };
 
@@ -336,6 +337,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <UssdWidget hidden={!ready || isManager || gameScreen} pathname={pathname} />
         <ManagerEarnings hidden={!ready || !isManager || gameScreen} />
         <GrowAlert hidden={!ready || gameScreen || (teamRole !== "seller" && teamRole !== "affiliate")} pathname={pathname} />
+        <XmasWidget hidden={!ready || gameScreen} />
         <div key={pathname} className="msp-page">
           {children}
         </div>
