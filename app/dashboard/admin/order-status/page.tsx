@@ -74,6 +74,9 @@ export default function AdminOrderStatusPage() {
   const [looking, setLooking] = useState("");
   const [lookupErr, setLookupErr] = useState<any>({});
   const [copied, setCopied] = useState("");
+  // Search goes to the server and covers ALL orders, not only the newest 400 loaded below
+  const [found, setFound] = useState<any[] | null>(null);
+  const [searching, setSearching] = useState(false);
 
   async function loadPayers(list: any[]) {
     const nums: string[] = list
@@ -95,7 +98,7 @@ export default function AdminOrderStatusPage() {
         // payer numbers are optional, the page still works without them
       }
     }
-    setPayers(found);
+    setPayers((prev: any) => ({ ...prev, ...found }));
   }
 
   async function load() {
@@ -118,6 +121,34 @@ export default function AdminOrderStatusPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    const term = search.trim();
+    if (term.length < 3) {
+      setFound(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    let stop = false;
+    const t = setTimeout(async () => {
+      const supabase: any = createClient();
+      const { data, error } = await supabase.rpc("admin_search_orders", { p_q: term, p_limit: 200 });
+      if (stop) return;
+      setSearching(false);
+      if (error) {
+        setErr(error.message);
+        return;
+      }
+      const list = data || [];
+      setFound(list);
+      void loadPayers(list);
+    }, 450);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [search]);
 
   const processedCount = rows.filter((r: any) => r.status === "processed").length;
 
@@ -181,12 +212,14 @@ export default function AdminOrderStatusPage() {
   }
 
   const q = search.trim().toLowerCase();
-  const shown = rows.filter((r: any) => {
+  // 3+ letters: results from all orders (server). Shorter: filter the newest 400 on the page.
+  const base: any[] = found && q.length >= 3 ? found : rows;
+  const shown = base.filter((r: any) => {
     const payer = payers[String(r.order_number)];
     if (filter === "wallet") {
       if (!payer || payer.source !== "wallet") return false;
     } else if (filter !== "all" && r.status !== filter) return false;
-    if (!q) return true;
+    if (!q || (found && q.length >= 3)) return true;
     const hay = [
       r.order_number,
       r.phone,
@@ -243,6 +276,13 @@ export default function AdminOrderStatusPage() {
         placeholder="Search order number, phone, payer, product or vendor"
         className="mt-4 w-full rounded-xl border border-line bg-white p-3 text-base"
       />
+      <p className="mt-1 text-xs text-ink/60">
+        {searching
+          ? "Searching all orders..."
+          : found && q.length >= 3
+          ? "Showing matches from all orders (" + found.length + (found.length >= 200 ? "+, type more to narrow" : "") + ")."
+          : "Showing the newest 400 orders. Type 3 or more characters to search all orders."}
+      </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
         {tabs.map((t: any) => (
