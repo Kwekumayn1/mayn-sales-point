@@ -46,6 +46,57 @@ function tileFor(name: string): { bg: string; fg: string; tag: string; sub: stri
   };
 }
 
+// Simple line icons for the service tiles
+function Icon({ name }: { name: string }) {
+  const p: Record<string, any> = {
+    data: (
+      <>
+        <path d="M5 18h2v-3H5zM10 18h2v-6h-2zM15 18h2V9h-2zM20 18h-1V5h1z" />
+        <path d="M3 21h18" />
+      </>
+    ),
+    airtime: (
+      <>
+        <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+        <path d="M11 18.5h2M12 7v6M9.5 9.5 12 7l2.5 2.5" />
+      </>
+    ),
+    afa: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+        <circle cx="9" cy="11" r="2.2" />
+        <path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14.5 10h4M14.5 13.5h3" />
+      </>
+    ),
+    checker: (
+      <>
+        <path d="M2.5 9 12 4.5 21.5 9 12 13.5z" />
+        <path d="M6.5 11v4.5c1.5 1.6 3.4 2.4 5.5 2.4s4-.8 5.5-2.4V11M21.5 9v5" />
+      </>
+    ),
+    market: (
+      <>
+        <path d="M3 4h2.5l2.2 10.5h10.6L20.5 7H6.4" />
+        <circle cx="9.5" cy="19" r="1.6" />
+        <circle cx="17" cy="19" r="1.6" />
+      </>
+    ),
+    track: (
+      <>
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 4.5 4.5M8.5 11l2 2 3.5-4" />
+      </>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {p[name]}
+    </svg>
+  );
+}
+
+type Service = { key: string; icon: string; title: string; sub: string; bg: string; dark?: boolean; href?: string; onClick?: () => void };
+
 export default function StorefrontPage({ params }: { params: { slug: string } }) {
   const [vendor, setVendor] = useState<any>(null);
   const [cards, setCards] = useState<Card[]>([]);
@@ -58,6 +109,24 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
   const [hasChecker, setHasChecker] = useState(false);
   const [query, setQuery] = useState("");
   const [airtimeOn, setAirtimeOn] = useState(false);
+  // Which screen: the services home, all data packages, or the vendor's own products
+  const [view, setView] = useState<"home" | "data" | "market">("home");
+
+  useEffect(() => {
+    const read = () => {
+      const h = window.location.hash.replace("#", "");
+      setView(h === "data" || h === "market" ? h : "home");
+      setQuery("");
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  function go(v: "home" | "data" | "market") {
+    window.location.hash = v === "home" ? "" : v;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   // Airtime button shows only when the admin has airtime switched on
   useEffect(() => {
@@ -240,9 +309,87 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
     return c.variants.find((x) => x.id === variantId[c.key]) || c.variants[0];
   }
 
+  // Sort products into the services
+  const isAfa = (c: Card) => /\bafa\b/i.test(c.name);
+  const isCheckerCard = (c: Card) => /checker|\bresults?\b|waec|bece|wassce/i.test(c.name);
+  const dataCards = cards.filter((c) => !c.listingId && !isAfa(c) && !isCheckerCard(c));
+  const marketCards = cards.filter((c) => !!c.listingId);
+  const afaCard = cards.find((c) => !c.listingId && isAfa(c));
+  const base = view === "market" ? marketCards : dataCards;
   const q = query.trim().toLowerCase();
-  const shown = q ? cards.filter((c) => c.name.toLowerCase().includes(q) || c.variants.some((x) => x.name.toLowerCase().includes(q))) : cards;
+  const shown = q ? base.filter((c) => c.name.toLowerCase().includes(q) || c.variants.some((x) => x.name.toLowerCase().includes(q))) : base;
+  const dataCount = dataCards.reduce((a, c) => a + Math.max(1, c.variants.length), 0);
   const initial = String(storeName || "M").trim().charAt(0).toUpperCase();
+
+  // The service tiles on the store's home screen (two per row)
+  const slugKey = encodeURIComponent(decodeURIComponent(params.slug).trim().toLowerCase());
+  const services: Service[] = [];
+  if (dataCards.length) {
+    services.push({
+      key: "data",
+      icon: "data",
+      title: "Buy Data",
+      sub: "All networks \u00B7 " + dataCount + " packages",
+      bg: "linear-gradient(145deg,#FFE15C 0%,#FFC400 55%,#F2A900 100%)",
+      dark: true,
+      onClick: () => go("data"),
+    });
+  }
+  if (airtimeOn && vendorId) {
+    services.push({
+      key: "airtime",
+      icon: "airtime",
+      title: "Buy Airtime",
+      sub: "MTN, Telecel and AT",
+      bg: "linear-gradient(145deg,#FF7A7A 0%,#F01E2C 55%,#B8000F 100%)",
+      href:
+        "/airtime?vendor=" + encodeURIComponent(String(vendorId)) +
+        "&store=" + encodeURIComponent(String(storeName || "")) +
+        "&back=" + encodeURIComponent("/s/" + params.slug),
+    });
+  }
+  if (afaCard) {
+    const many = afaCard.variants.length > 1;
+    services.push({
+      key: "afa",
+      icon: "afa",
+      title: "Register AFA",
+      sub: "MTN AFA registration",
+      bg: "linear-gradient(145deg,#6AAEFF 0%,#1D6FE0 55%,#0A4AA8 100%)",
+      href: many
+        ? undefined
+        : afaCard.variants.length === 1
+        ? "/checkout?vendor=" + vendorId + "&variant=" + afaCard.variants[0].id
+        : "/checkout?vendor=" + vendorId + "&product=" + afaCard.productId,
+      onClick: many ? () => setOpenKey(afaCard.key) : undefined,
+    });
+  }
+  if (hasChecker) {
+    services.push({
+      key: "checker",
+      icon: "checker",
+      title: "Results Checker",
+      sub: "BECE and WASSCE vouchers",
+      bg: "linear-gradient(145deg,#4EE3A8 0%,#10B981 55%,#047857 100%)",
+      href: "/checker?s=" + slugKey,
+    });
+  }
+  services.push({
+    key: "market",
+    icon: "market",
+    title: "My SuperMarket",
+    sub: marketCards.length ? marketCards.length + " products" : "Shop this store",
+    bg: "linear-gradient(145deg,#D7A6FF 0%,#9B5CF6 55%,#6D28D9 100%)",
+    onClick: () => go("market"),
+  });
+  services.push({
+    key: "track",
+    icon: "track",
+    title: "Track my order",
+    sub: "See where your order is",
+    bg: "linear-gradient(145deg,#64748B 0%,#334155 55%,#0F172A 100%)",
+    href: "/order-status",
+  });
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-16">
@@ -261,7 +408,7 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
           <span className="rounded-full bg-white/15 px-3 py-1">{"\u{1F4F1}"} Pay with MoMo</span>
           <span className="rounded-full bg-white/15 px-3 py-1">{"\u{1F512}"} Secure checkout</span>
         </div>
-        {cards.length > 6 && (
+        {view !== "home" && base.length > 6 && (
           <div className="msp-rise relative mt-4" style={{ animationDelay: "200ms" }}>
             <input
               value={query}
@@ -273,35 +420,70 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
         )}
       </header>
 
-      {airtimeOn && vendorId && (
-        <a
-          href={
-            "/airtime?vendor=" + encodeURIComponent(String(vendorId)) +
-            "&store=" + encodeURIComponent(String(storeName || "")) +
-            "&back=" + encodeURIComponent("/s/" + params.slug)
-          }
-          className="msp-rise msp-lift mb-3 flex items-center justify-between overflow-hidden rounded-2xl p-4 text-white shadow-lg"
-          style={{ backgroundImage: "linear-gradient(120deg,#FFCC00 0%,#E60000 52%,#0057B8 100%)" }}
-        >
-          <span>
-            <span className="block text-lg font-black drop-shadow">Buy airtime</span>
-            <span className="block text-xs font-semibold text-white/90 drop-shadow">MTN, Telecel and AT. Any amount from GH&#8373;1.</span>
-          </span>
-          <span className="rounded-pill bg-white px-4 py-2 text-sm font-black text-ink">Top up</span>
-        </a>
+      {view === "home" && cards.length > 0 && (
+        <section className="relative -mx-4 -mt-9 rounded-t-[2rem] bg-gradient-to-b from-amber-50 via-white to-sky-50 px-4 pb-4 pt-6">
+          <p className="msp-rise text-center text-sm font-extrabold text-ink/70">What would you like to buy today?</p>
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {services.map((sv, i) => {
+              const inner = (
+                <>
+                  <span className="msp-drift pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/30 blur-2xl" />
+                  <span
+                    className={
+                      "msp-float relative flex h-14 w-14 items-center justify-center rounded-2xl ring-1 backdrop-blur " +
+                      (sv.dark ? "bg-black/10 text-[#1a1400] ring-black/10" : "bg-white/25 text-white ring-white/40")
+                    }
+                    style={{ animationDelay: i * 400 + "ms" }}
+                  >
+                    <Icon name={sv.icon} />
+                  </span>
+                  <span className={"relative mt-auto block text-[19px] font-black leading-tight " + (sv.dark ? "text-[#1a1400]" : "text-white drop-shadow")}>
+                    {sv.title}
+                  </span>
+                  <span className={"relative mt-0.5 block text-[11px] font-bold " + (sv.dark ? "text-[#1a1400]/75" : "text-white/90")}>
+                    {sv.sub}
+                  </span>
+                  <span
+                    className={
+                      "absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full text-sm font-black " +
+                      (sv.dark ? "bg-black/10 text-[#1a1400]" : "bg-white/25 text-white")
+                    }
+                  >
+                    {"\u203A"}
+                  </span>
+                </>
+              );
+              const cls = "msp-rise msp-lift relative flex aspect-square flex-col items-start overflow-hidden rounded-[1.75rem] p-4 text-left shadow-lg";
+              const style = { backgroundImage: sv.bg, animationDelay: 80 + i * 70 + "ms" };
+              return sv.href ? (
+                <a key={sv.key} href={sv.href} className={cls} style={style}>
+                  {inner}
+                </a>
+              ) : (
+                <button key={sv.key} type="button" onClick={sv.onClick} className={cls} style={style}>
+                  {inner}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
-      {hasChecker && (
-        <a
-          href={"/checker?s=" + encodeURIComponent(decodeURIComponent(params.slug).trim().toLowerCase())}
-          className="mb-4 flex items-center justify-between rounded-2xl border-2 border-gold bg-white p-4 shadow-sm"
-        >
-          <span>
-            <span className="block font-bold text-indigo">Results Checker</span>
-            <span className="block text-xs text-ink/60">BECE and WASSCE vouchers, instant results, SHS placement</span>
-          </span>
-          <span className="rounded-pill bg-gold px-4 py-2 text-sm font-bold text-white">Open</span>
-        </a>
+      {view !== "home" && (
+        <div className="msp-rise mb-4 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => go("home")}
+            className="rounded-pill bg-white px-4 py-2 text-sm font-extrabold text-ink shadow-sm ring-1 ring-line"
+          >
+            {"\u2039"} All services
+          </button>
+          <h2 className="text-xl font-black text-ink">{view === "data" ? "Buy Data" : "My SuperMarket"}</h2>
+        </div>
+      )}
+
+      {view === "market" && marketCards.length === 0 && (
+        <p className="py-10 text-center text-sm text-ink/60">This store has no products of its own yet.</p>
       )}
 
       {paidOrder && (
@@ -321,8 +503,11 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
         </p>
       )}
 
-      {q && shown.length === 0 && <p className="py-8 text-center text-sm text-ink/60">Nothing matches &quot;{query}&quot;.</p>}
+      {view !== "home" && q && shown.length === 0 && (
+        <p className="py-8 text-center text-sm text-ink/60">Nothing matches &quot;{query}&quot;.</p>
+      )}
 
+      {view !== "home" && (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {shown.map((c, i) => {
           const fromPrice = c.variants.length
@@ -381,6 +566,7 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
           );
         })}
       </div>
+      )}
 
       {open &&
         typeof document !== "undefined" &&
