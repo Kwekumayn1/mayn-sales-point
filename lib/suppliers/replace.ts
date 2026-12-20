@@ -17,6 +17,7 @@ import { syncOne } from "@/lib/suppliers/dispatch";
 import { ghanaLocal, networkOf as phoneNetwork } from "@/lib/phone";
 
 const MAX_REPLACES = 3;
+const MAX_CODE_TRIES = 5;
 const STALE_MS = 2 * 60 * 1000; // a replace that stopped midway can be resumed after 2 minutes
 
 const FIELDS =
@@ -31,15 +32,49 @@ function phoneKey(cf: any): string {
   return keys.length === 1 ? keys[0] : "";
 }
 
+// Orders paid by a customer who received the "payment received" SMS carry a private code.
+// The vendor must get that code from the customer to replace the number.
+// Wallet (Buy for a Customer) orders and orders paid before codes existed need no code.
+// Admins never need a code. 5 wrong tries lock the order (admin only after that).
+export async function checkOrderCode(admin: any, orderNumber: string, given: string, isAdmin: boolean): Promise<Result> {
+  if (isAdmin) return { ok: true, message: "" };
+  const { data: c } = await admin
+    .from("order_codes")
+    .select("code, sms_sent, wrong_tries")
+    .eq("order_number", orderNumber)
+    .maybeSingle();
+  if (!c || !c.sms_sent) return { ok: true, message: "" };
+  if ((c.wrong_tries || 0) >= MAX_CODE_TRIES) {
+    return { ok: false, message: "Too many wrong codes. This order is locked; please contact the admin." };
+  }
+  const g = String(given || "").replace(/\D/g, "");
+  if (!g) return { ok: false, message: "Enter the customer's code from their payment SMS." };
+  if (g === String(c.code)) return { ok: true, message: "" };
+  const tries = (c.wrong_tries || 0) + 1;
+  await admin.from("order_codes").update({ wrong_tries: tries }).eq("order_number", orderNumber);
+  const left = MAX_CODE_TRIES - tries;
+  return {
+    ok: false,
+    message:
+      left > 0
+        ? "Wrong code. Ask the customer for the code in their payment SMS. " + left + " tries left."
+        : "Wrong code. This order is now locked; please contact the admin.",
+  };
+}
+
 export async function replaceQueuedNumber(p: {
   orderNumber: string;
   newPhone: string;
+  code?: string;
   userId: string;
   isAdmin: boolean;
 }): Promise<Result> {
   const admin: any = createAdminClient();
   const { data: order } = await admin.from("orders").select(FIELDS).eq("order_number", p.orderNumber).maybeSingle();
   if (!order || (order.vendor_id !== p.userId && !p.isAdmin)) return { ok: false, message: "Order not found." };
+
+  const codeOk = await checkOrderCode(admin, order.order_number, p.code || "", p.isAdmin);
+  if (!codeOk.ok) return codeOk;
 
   if (order.supplier !== "justice" || productNetwork(order.product_name) !== "MTN") {
     return { ok: false, message: "Only MTN data orders can have their number replaced." };

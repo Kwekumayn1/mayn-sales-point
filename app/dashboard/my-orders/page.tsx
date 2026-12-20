@@ -61,12 +61,38 @@ function when(iso: string): string {
 
 // Queued MTN order: the vendor can give a new MTN number instead of waiting.
 // The queued order is cancelled at the network and the same order is resent.
-function ReplaceBox(props: { orderNumber: string; onDone: () => void }) {
+function ReplaceBox(props: { orderNumber: string; needsCode: boolean; onDone: () => void }) {
   const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [codeOk, setCodeOk] = useState(false);
+  const unlocked = !props.needsCode || codeOk;
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function post(body: any) {
+    const res = await fetch("/api/orders/replace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order_number: props.orderNumber, ...body }),
+    });
+    return res.json().catch(() => ({}));
+  }
+
+  async function unlock() {
+    setMsg(null);
+    if (code.replace(/\D/g, "").length !== 6) return setMsg({ ok: false, text: "Enter the 6-digit code from the customer's payment SMS." });
+    setBusy(true);
+    try {
+      const j: any = await post({ action: "check_code", code });
+      if (j.ok) setCodeOk(true);
+      else setMsg({ ok: false, text: String(j.message || "Wrong code.") });
+    } catch (e) {
+      setMsg({ ok: false, text: "Network problem. Please try again." });
+    }
+    setBusy(false);
+  }
 
   async function go() {
     setMsg(null);
@@ -76,12 +102,7 @@ function ReplaceBox(props: { orderNumber: string; onDone: () => void }) {
     if (!window.confirm("Replace this order's number with " + da + "? The queued order will be cancelled and resent to " + da + ".")) return;
     setBusy(true);
     try {
-      const res = await fetch("/api/orders/replace", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ order_number: props.orderNumber, phone: a, phone2: b }),
-      });
-      const j: any = await res.json().catch(() => ({}));
+      const j: any = await post({ phone: a, phone2: b, code });
       setMsg({ ok: !!j.ok, text: String(j.message || "Something went wrong. Please try again.") });
       if (j.ok) {
         setA("");
@@ -102,6 +123,37 @@ function ReplaceBox(props: { orderNumber: string; onDone: () => void }) {
       >
         Replace number
       </button>
+    );
+  }
+  if (!unlocked) {
+    return (
+      <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-white p-3 text-ink">
+        <p className="text-xs font-bold">Customer&apos;s code</p>
+        <p className="text-xs text-ink/70">
+          Ask the customer for the 6-digit code in their payment SMS. It is only sent to the customer.
+        </p>
+        <input
+          inputMode="numeric"
+          maxLength={6}
+          value={code}
+          onChange={(e: any) => setCode(e.target.value)}
+          placeholder="6-digit code"
+          className="w-full rounded-lg border border-line p-2 text-base tracking-widest"
+        />
+        {msg && <p className="text-xs font-semibold text-red-700">{msg.text}</p>}
+        <div className="flex gap-2">
+          <button
+            onClick={() => void unlock()}
+            disabled={busy}
+            className="rounded-pill bg-amber-500 px-4 py-2 text-xs font-extrabold text-white disabled:opacity-60"
+          >
+            {busy ? "Checking..." : "Continue"}
+          </button>
+          <button onClick={() => setOpen(false)} disabled={busy} className="rounded-pill border border-line px-4 py-2 text-xs">
+            Close
+          </button>
+        </div>
+      </div>
     );
   }
   return (
@@ -148,6 +200,7 @@ export default function MyOrdersPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [notes, setNotes] = useState<Record<string, any>>({});
   const [replaced, setReplaced] = useState<Record<string, any>>({});
+  const [needsCode, setNeedsCode] = useState<Record<string, boolean>>({});
 
   async function loadRows() {
     const supabase: any = createClient();
@@ -165,6 +218,10 @@ export default function MyOrdersPage() {
       const m: Record<string, any> = {};
       (rr && rr.data ? rr.data : []).forEach((x: any) => (m[x.order_id] = x));
       setReplaced(m);
+      const nc: any = await supabase.rpc("my_orders_needing_code", { p_ids: all });
+      const k: Record<string, boolean> = {};
+      (nc && nc.data ? nc.data : []).forEach((x: any) => (k[x.order_id] = true));
+      setNeedsCode(k);
     }
     // Supplier status words (e.g. QUEUED) for orders still on their way
     const ids = (data || [])
@@ -309,7 +366,11 @@ export default function MyOrdersPage() {
                   Customer can&apos;t wait? You can replace the number with another MTN number. The queued order is
                   cancelled and the same order is resent to the new number.
                 </p>
-                <ReplaceBox orderNumber={r.order_number} onDone={() => void syncAndReload()} />
+                <ReplaceBox
+                  orderNumber={r.order_number}
+                  needsCode={!!needsCode[r.order_id]}
+                  onDone={() => void syncAndReload()}
+                />
               </div>
             ) : delivery(r) && (
               <div className={"mt-1 text-xs font-medium " + delivery(r).cls}>

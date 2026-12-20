@@ -5,6 +5,7 @@ import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
 import { dispatchOrder } from "@/lib/suppliers/dispatch";
 import { sendSms } from "@/lib/sms/provider";
 import { getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
+import { randomInt } from "crypto";
 
 type PaidOrder = { id: string; order_number: string; unit_price: any };
 
@@ -60,6 +61,22 @@ async function vendorPhoneOf(admin: any, orderId: string): Promise<string> {
   }
 }
 
+// The customer's private 6-digit code for this order (made once, kept by the server only).
+// The customer gives it to the vendor to replace the number on a queued order.
+async function orderCode(admin: any, orderNumber: string): Promise<string> {
+  try {
+    const fresh = String(randomInt(0, 1000000)).padStart(6, "0");
+    await admin.from("order_codes").upsert(
+      { order_number: orderNumber, code: fresh },
+      { onConflict: "order_number", ignoreDuplicates: true }
+    );
+    const { data } = await admin.from("order_codes").select("code").eq("order_number", orderNumber).maybeSingle();
+    return data && data.code ? String(data.code) : "";
+  } catch {
+    return "";
+  }
+}
+
 // Sends the "payment received" SMS once per order
 async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   const s = await getFeeSettings(admin);
@@ -85,9 +102,16 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
       " received for order " +
       order.order_number +
       ". Your order is being processed. Thank you!";
+  const code = await orderCode(admin, order.order_number);
+  let text = message;
+  if (code) {
+    text = message.indexOf("{code}") >= 0 ? message.split("{code}").join(code) : message + " Code: " + code;
+  }
   const intl = "233" + payer.slice(1);
-  const ok = await withTimeout(sendSms(intl, message, "paid-" + order.order_number), 8000, false);
+  const ok = await withTimeout(sendSms(intl, text, "paid-" + order.order_number), 8000, false);
   await admin.from("paid_sms_log").update({ sent: ok }).eq("order_number", order.order_number);
+  // The code is only required later if the customer really received it
+  if (code && ok) await admin.from("order_codes").update({ sms_sent: true }).eq("order_number", order.order_number);
   console.log("paid SMS", order.order_number, ok ? "sent" : "not sent");
 }
 
