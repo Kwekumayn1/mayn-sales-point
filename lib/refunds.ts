@@ -1,10 +1,11 @@
 // Cash refunds for MTN orders stuck in QUEUED at Justice (2+ hours).
 // Vendor asks (with the customer's code from the payment SMS, when one was sent).
-// Admin taps Refund: the order is cancelled at Justice FIRST; only when that is
-// confirmed are all profit/team shares on the order taken back from every vendor
-// in the chain, and the admin is told to send the money to the payer's number.
-// If Justice moves the order out of QUEUED before that, the request is rejected
-// automatically. "Buy for a Customer" orders go straight back to the purchase wallet.
+// Straight away the order is cancelled at Justice; only when that is confirmed are
+// all profit/team shares on the order taken back from every vendor in the chain.
+// The admin then only sends the money to the payer's number and taps Money sent.
+// If Justice can't cancel (order no longer queued), the request is rejected at once.
+// "Buy for a Customer" orders go straight back to the purchase wallet.
+// A request whose cancel couldn't be confirmed stays Pending: the admin retries with Refund.
 import { createAdminClient } from "@/lib/supabase/admin";
 import { justiceCancelOrder, justiceGetOrder, normalizePhone } from "@/lib/suppliers/justice";
 import { checkOrderCode } from "@/lib/suppliers/replace";
@@ -85,13 +86,21 @@ export async function requestRefund(p: {
     return { ok: false, message: error && error.code === "23505" ? "A refund was already requested for this order." : "Could not save the request. Try again." };
   }
 
-  if (kind === "wallet") {
-    // No MoMo to send: finish now (cancel at Justice, shares back, money to purchase wallet)
-    const done = await processRefund(req.id);
-    if (!done.ok) return done;
-    return { ok: true, message: "Refunded. GH\u20B5" + Number(order.unit_price).toFixed(2) + " is back in your purchase wallet." };
+  // Cancel at Justice now, then take back the shares (wallet orders also get their money back)
+  const done = await processRefund(req.id);
+  if (!done.ok) {
+    if (/could not (reach|confirm)|busy|try again/i.test(done.message)) {
+      return { ok: true, message: "Refund requested. Justice could not be confirmed right now, so the admin will finish it." };
+    }
+    return done;
   }
-  return { ok: true, message: "Refund requested. The admin will send the money to the number that paid." };
+  if (kind === "wallet") {
+    return { ok: true, message: "Refunded. The order was cancelled and GH\u20B5" + Number(order.unit_price).toFixed(2) + " is back in your purchase wallet." };
+  }
+  return {
+    ok: true,
+    message: "Refund approved. The order was cancelled and the admin will send GH\u20B5" + Number(order.unit_price).toFixed(2) + " to the number that paid.",
+  };
 }
 
 async function reject(admin: any, id: string, note: string, fromStatus: string[]) {
@@ -113,7 +122,7 @@ export async function processRefund(id: string): Promise<Result> {
   const oldId = order ? String(order.supplier_order_id || "") : "";
   if (!order || !oldId || order.supplier_status !== "sent") {
     await reject(admin, id, "The order is no longer waiting at Justice.", ["pending"]);
-    return { ok: false, message: "Rejected automatically: the order is no longer waiting at Justice." };
+    return { ok: false, message: "Can't refund: the order is no longer waiting at Justice." };
   }
 
   // Fresh status: must still be queued
@@ -122,7 +131,7 @@ export async function processRefund(id: string): Promise<Result> {
   const st = String(g.status || "").toUpperCase();
   if (st.indexOf("QUEUE") === -1) {
     await reject(admin, id, "Justice moved the order to " + (st || "another status") + " before the refund.", ["pending"]);
-    return { ok: false, message: "Rejected automatically: Justice now shows the order as " + (st || "changed") + "." };
+    return { ok: false, message: "Can't refund: Justice now shows the order as " + (st || "changed") + ", so it is no longer queued." };
   }
 
   // Claim the request and the order (no double taps, no Replace at the same time)
@@ -157,7 +166,7 @@ export async function processRefund(id: string): Promise<Result> {
       await unlock();
       if (c.outcome === "refused") {
         await reject(admin, id, "Justice did not cancel the order: " + c.message, ["refunding"]);
-        return { ok: false, message: "Rejected automatically: Justice did not cancel the order (" + c.message + ")." };
+        return { ok: false, message: "Can't refund: Justice did not cancel the order (" + c.message + ")." };
       }
       await admin.from("refund_requests").update({ status: "pending" }).eq("id", id).eq("status", "refunding");
       return { ok: false, message: "Could not confirm the cancel at Justice. Nothing was changed; try again." };

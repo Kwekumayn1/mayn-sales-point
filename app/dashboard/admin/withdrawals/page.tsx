@@ -245,7 +245,7 @@ export default function AdminWithdrawalsPage() {
       const res = await fetch("/api/admin/refunds", { cache: "no-store" });
       const j: any = await res.json();
       const list: any[] = j && j.ok ? j.rows || [] : [];
-      setRefundsWaiting(list.filter((x: any) => x.status === "pending" || x.status === "refunding").length);
+      setRefundsWaiting(list.filter((x: any) => ["pending", "refunding", "sending"].includes(x.status)).length);
     } catch {
       setRefundsWaiting(0);
     }
@@ -282,8 +282,8 @@ export default function AdminWithdrawalsPage() {
           href="/dashboard/admin/refunds"
           className="mt-4 block rounded-xl border-2 border-red-700 bg-red-50 p-3 text-base font-extrabold text-red-800"
         >
-          {refundsWaiting} refund request(s) waiting. Do refunds first: they take back vendors&apos; shares and can
-          reduce these withdrawals. Tap to open Refunds.
+          {refundsWaiting} refund(s) waiting for you. Vendors&apos; shares were already taken back and may have
+          reduced these withdrawals. Tap to open Refunds.
         </a>
       )}
 

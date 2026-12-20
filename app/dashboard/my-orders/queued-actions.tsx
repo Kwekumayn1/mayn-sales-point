@@ -64,7 +64,7 @@ export default function QueuedActions(props: {
     return (
       <div>
         {flag}
-        <p className="mt-2 rounded-lg bg-white p-2 text-xs font-bold text-ink">Refund requested. Waiting for the admin.</p>
+        <p className="mt-2 rounded-lg bg-white p-2 text-xs font-bold text-ink">Refund requested. The admin will finish it.</p>
       </div>
     );
   }
@@ -140,7 +140,7 @@ export default function QueuedActions(props: {
     if (reason.trim().length < 3) return setMsg({ ok: false, text: "Type the reason for the refund. Your uplines will see it." });
     if (
       !window.confirm(
-        "Request a refund for this order?\n\nWhen the admin refunds it, the order is cancelled and the profit you and your uplines earned on it is taken back from your wallets."
+        "Refund this order?\n\nThe order is cancelled at once and the profit you and your uplines earned on it is taken back from your wallets now."
       )
     )
       return;
@@ -218,8 +218,9 @@ export default function QueuedActions(props: {
         <>
           <p className="text-xs font-bold">Request a cash refund</p>
           <p className="text-xs text-ink/70">
-            The admin refunds the order price to the number that paid (or to your purchase wallet for Buy for Customer
-            orders). The profit earned on this order is taken back from you and your uplines.
+            The order is cancelled straight away and the profit earned on it is taken back from you and your uplines.
+            The admin then sends the order price to the number that paid (Buy for Customer orders go back to your
+            purchase wallet at once).
           </p>
           <textarea
             rows={2}

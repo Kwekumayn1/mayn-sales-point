@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 
 // Admin refunds for queued MTN orders.
-// Pending -> tap Refund: the order is cancelled at Justice first, then every profit share on it
-// is taken back from the vendors (shortfalls come off their pending withdrawals), and you send
-// the money to the payer. Requests are rejected automatically if Justice moves the order first.
+// When a vendor asks, the order is cancelled at Justice and every profit share on it is taken back
+// from the vendors at once (shortfalls come off their pending withdrawals). Here the admin sends the
+// money to the payer and taps Money sent. "Pending" only appears when that first step couldn't be
+// confirmed: tap Refund to finish it.
 const CEDI = "GH\u20B5";
 const API = "/api/admin/refunds";
 
@@ -249,11 +250,12 @@ export default function AdminRefundsPage() {
       <p className="text-sm font-extrabold uppercase tracking-wide text-black/60">Admin</p>
       <h1 className="mt-1 text-3xl font-black">Refunds</h1>
       <p className="mt-2 rounded-xl bg-amber-100 p-3 text-base font-bold text-amber-950">
-        Do refunds before paying withdrawals. A refund takes back the vendors&apos; shares and reduces their pending
-        withdrawals when their wallets are short.
+        When a vendor requests a refund, the order is cancelled at Justice and the vendors&apos; shares are taken back
+        straight away (cutting their pending withdrawals if their wallets are short). You only send the money to the
+        payer, then tap Money sent.
       </p>
       <p className="mt-2 text-sm font-semibold text-black/70">
-        Requests are rejected automatically if Justice moves the order out of the queue first. Finished requests show
+        Pending means Justice couldn&apos;t be confirmed at that moment: tap Refund to finish it. Finished requests show
         for 3 days.
       </p>
 
