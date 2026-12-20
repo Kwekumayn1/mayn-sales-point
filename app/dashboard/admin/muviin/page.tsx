@@ -124,6 +124,7 @@ export default function InstantDataAdminPage() {
       .map((r) => ({
         bundleId: r.bundleId,
         bundle: r.bundle,
+        type: r.type,
         validity: r.validity,
         cost: r.cost,
         price: Number(r.price),
@@ -385,7 +386,7 @@ export default function InstantDataAdminPage() {
                     </button>
                   </div>
                   <p className="text-[11px] text-ink/55">
-                    Muviin bundle {l.bundle} (#{l.bundle_id}) | Muviin price {CED} {f2(l.cost)}
+                    Muviin bundle {l.bundle} {l.bundle_type || ""} (#{l.bundle_id}) | Muviin price {CED} {f2(l.cost)}
                   </p>
                   <div className="mt-2 flex flex-wrap items-end gap-2">
                     <label className="text-[10px] text-ink/50">

@@ -235,9 +235,11 @@ export async function renderPackages(admin: any, data: any, page: number) {
     );
     return "Select package\n" + lines.join("\n") + "\n" + (hasMore ? "0 More" : "0 Back");
   };
-  // Long names are shortened only if the screen would pass the 182-character limit
+  // Long names are shortened only if the screen would be too long. Some phones
+  // split screens over about 150 characters into "0 More / * Prev" pages, which
+  // cuts packages in half, so the screen is kept under that.
   let text = build(22);
-  for (let max = 20; text.length > 182 && max >= 8; max -= 2) text = build(max);
+  for (let max = 21; text.length > 150 && max >= 8; max -= 1) text = build(max);
   return { text, pageItems: slice, page: p, hasMore };
 }
 

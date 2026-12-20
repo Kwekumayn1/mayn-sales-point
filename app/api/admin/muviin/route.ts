@@ -24,6 +24,41 @@ async function adminUser() {
 
 const r2 = (n: any) => Math.round(Number(n || 0) * 100) / 100;
 
+// Package name shown to customers: size (GB written as GiB) + Muviin's type,
+// e.g. "412.85MB Midnight", "1.54GiB Video". No expiry tag.
+function packageName(bundle: any, type: any): string {
+  const size = String(bundle || "").trim().replace(/(\d)\s*GB\b/gi, "$1GiB");
+  const t = String(type || "").trim();
+  const nice = t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : "";
+  return (size + (nice ? " " + nice : "")).trim();
+}
+
+// Fills in the package type for linked packages that do not have it yet,
+// and renames them to "size type" (one Muviin call per network)
+async function fillTypes(admin: any) {
+  const { data: rows } = await admin
+    .from("muviin_bundles")
+    .select("variant_id, network_id, bundle_id, bundle")
+    .is("bundle_type", null);
+  const list: any[] = rows || [];
+  if (list.length === 0 || !muviinReady()) return 0;
+  let fixed = 0;
+  const nets = Array.from(new Set(list.map((r) => Number(r.network_id)).filter((n) => n > 0)));
+  for (const net of nets) {
+    const r = await muviinBundles(net);
+    if (!r.ok) continue;
+    for (const row of list.filter((x) => Number(x.network_id) === net)) {
+      const b = r.bundles.find((x) => Number(x.bundleId) === Number(row.bundle_id));
+      if (!b) continue;
+      const type = String(b.type || "").trim() || "Regular";
+      await admin.from("muviin_bundles").update({ bundle_type: type, validity: b.validity || null }).eq("variant_id", row.variant_id);
+      await admin.from("product_variants").update({ name: packageName(row.bundle || b.bundle, type) }).eq("id", row.variant_id);
+      fixed++;
+    }
+  }
+  return fixed;
+}
+
 export async function POST(request: Request) {
   const userDb: any = await adminUser();
   if (!userDb) return NextResponse.json({ error: "Admins only." }, { status: 403 });
@@ -42,12 +77,14 @@ export async function POST(request: Request) {
   }
 
   if (action === "status") {
+    // Packages added before types were saved get their type and new name now
+    await fillTypes(admin);
     const [bal, nets, links, cats] = await Promise.all([
       muviinReady() ? muviinBalance() : Promise.resolve({ ok: false, message: "MUVIIN_DATA_API_KEY is not set in Vercel." }),
       muviinReady() ? muviinNetworks() : Promise.resolve({ ok: false, message: "" }),
       admin
         .from("muviin_bundles")
-        .select("variant_id, product_id, network_id, network, bundle_id, bundle, validity, cost, price, vendor_profit")
+        .select("variant_id, product_id, network_id, network, bundle_id, bundle, bundle_type, validity, cost, price, vendor_profit")
         .order("network")
         .order("cost"),
       admin.from("product_categories").select("id, name").order("name"),
@@ -158,15 +195,14 @@ export async function POST(request: Request) {
     let updated = 0;
     let order = (oldLinks || []).length;
     for (const it of items) {
-      // Sizes in GB are shown as GiB on Instant Data packages (e.g. "1.54GiB")
-      const size = String(it.bundle || "").trim().replace(/(\d)\s*GB\b/gi, "$1GiB");
-      const name = size + (it.validity && !/no expiry/i.test(it.validity) ? " (" + it.validity + ")" : "");
+      const name = packageName(it.bundle, it.type);
       const link = {
         product_id: productId,
         network_id: networkId,
         network: networkName,
         bundle_id: Number(it.bundleId),
         bundle: String(it.bundle || ""),
+        bundle_type: String(it.type || "").trim() || "Regular",
         validity: String(it.validity || ""),
         cost: r2(it.cost),
         price: r2(it.price),
