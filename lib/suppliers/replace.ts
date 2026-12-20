@@ -76,7 +76,10 @@ export async function replaceQueuedNumber(p: {
   const codeOk = await checkOrderCode(admin, order.order_number, p.code || "", p.isAdmin);
   if (!codeOk.ok) return codeOk;
 
-  if (order.supplier !== "justice" || productNetwork(order.product_name) !== "MTN") {
+  // Orders made before 5 Dec have no supplier saved; Justice was the only supplier then
+  // (the delivery sync treats an empty supplier as Justice the same way).
+  const supplier = order.supplier || "justice";
+  if (supplier !== "justice" || productNetwork(order.product_name) !== "MTN") {
     return { ok: false, message: "Only MTN data orders can have their number replaced." };
   }
   const size = parseSizeGb(order.variant_name);
