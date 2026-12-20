@@ -86,8 +86,25 @@ function servicesText(cats: { label: string }[]): string {
     "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
   );
 }
-function groupsText(groups: string[]): string {
-  return "Select type\n" + groups.map((g, i) => i + 1 + " " + g).join("\n") + "\n0 Back";
+// Words shown for the Instant Data package types. The network gateway rejects
+// screens with words like MTN, Data or bundle names (Video, Midnight...), so the
+// admin's own wording is kept in msp_settings "ussd_instant_type_labels"
+// (changes there work at once, no rebuild).
+let typeLabelCache: { map: Record<string, string>; at: number } | null = null;
+async function typeLabels(admin: any): Promise<Record<string, string>> {
+  if (typeLabelCache && Date.now() - typeLabelCache.at < 30000) return typeLabelCache.map;
+  let map: Record<string, string> = {};
+  try {
+    const { data } = await admin.from("msp_settings").select("value").eq("key", "ussd_instant_type_labels").maybeSingle();
+    map = data && data.value ? JSON.parse(data.value) : {};
+  } catch {
+    map = {};
+  }
+  typeLabelCache = { map, at: Date.now() };
+  return map;
+}
+function groupsText(groups: string[], labels: Record<string, string>): string {
+  return "Select type\n" + groups.map((g, i) => i + 1 + " " + (labels[g] || g)).join("\n") + "\n0 Back";
 }
 const CODE_TEXT = "Mayn Sales Point\nEnter vendor ID:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
@@ -384,7 +401,7 @@ export async function advance(
       // Instant Data: choose the package type first (Normal, Video, Social, Midnight...)
       const groups = await getGroups(admin, data.vendorId, nd.categoryId);
       if (groups.length > 1) {
-        return show("ptype", groupsText(groups), { ...nd, groups });
+        return show("ptype", groupsText(groups, await typeLabels(admin)), { ...nd, groups });
       }
       const r = await renderPackages(admin, nd, 1);
       if (!r) return invalid("No packages available.");
@@ -425,7 +442,9 @@ export async function advance(
           });
         }
       }
-      if (data.group && (data.groups || []).length > 1) return show("ptype", groupsText(data.groups), data);
+      if (data.group && (data.groups || []).length > 1) {
+        return show("ptype", groupsText(data.groups, await typeLabels(admin)), data);
+      }
       return show("service", servicesText(data.cats || []), data);
     }
     if (n >= 1 && n <= pageItems.length) {

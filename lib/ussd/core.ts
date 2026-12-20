@@ -256,7 +256,11 @@ export async function renderPackages(admin: any, data: any, page: number) {
     const tags = /\s*\b(mtn|data|bundle)\b/gi;
     items = items
       .filter((i) => i.group === g)
-      .map((i) => ({ ...i, label: i.label.replace(word, "").replace(tags, "").replace(/\s{2,}/g, " ").trim() }));
+      .map((i) => ({
+        ...i,
+        // MB is shown as MiB (like GiB), since the gateway rejects data words
+        label: i.label.replace(word, "").replace(tags, "").replace(/(\d)\s*MB\b/gi, "$1MiB").replace(/\s{2,}/g, " ").trim(),
+      }));
   }
   if (items.length === 0) return null;
   const pages = Math.ceil(items.length / PAGE_SIZE);
