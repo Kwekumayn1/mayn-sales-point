@@ -50,14 +50,30 @@ export default function InstantDataAdminPage() {
   const [mode, setMode] = useState<"amount" | "percent">("amount");
   const [editPrice, setEditPrice] = useState<Record<string, string>>({});
   const [editVp, setEditVp] = useState<Record<string, string>>({});
+  const [air, setAir] = useState<{ enabled: boolean; percent: string } | null>(null);
 
   async function load() {
     const r = await api({ action: "status" });
     if (r.error) setMsg("Error: " + r.error);
     else setInfo(r);
   }
+  async function loadAirtime() {
+    const r = await api({ action: "airtime_get" });
+    if (r.airtime) setAir({ enabled: !!r.airtime.enabled, percent: String(r.airtime.percent ?? 0) });
+  }
+
+  async function saveAirtime(enabled: boolean) {
+    if (!air) return;
+    setBusy("airtime");
+    const r = await api({ action: "airtime_set", enabled, percent: Number(air.percent) });
+    setBusy("");
+    setMsg(r.error ? "Error: " + r.error : "Airtime is " + (enabled ? "ON" : "OFF") + ". Vendor profit: " + Number(air.percent) + "%.");
+    await loadAirtime();
+  }
+
   useEffect(() => {
     void load();
+    void loadAirtime();
   }, []);
 
   // Customer price = Muviin price + your profit + vendor profit
@@ -186,6 +202,51 @@ export default function InstantDataAdminPage() {
             <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
               Add MUVIIN_DATA_API_KEY in Vercel (Production), then redeploy.
             </p>
+          )}
+
+          {air && (
+            <div className="mt-4 rounded-3xl bg-white p-4 ring-1 ring-line">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-black text-ink">Airtime (any amount, GH&#8373;1 to 500)</p>
+                  <p className="text-xs text-ink/60">
+                    Shows on every store link and in Buy for Customer. Taken from your Muviin airtime balance.
+                  </p>
+                </div>
+                <span
+                  className={
+                    "shrink-0 rounded-pill px-3 py-1 text-xs font-black " + (air.enabled ? "bg-green-100 text-leaf" : "bg-paper text-ink/60")
+                  }
+                >
+                  {air.enabled ? "ON" : "OFF"}
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="text-xs text-ink/60">
+                  Vendor profit (% of airtime, same for every vendor)
+                  <input
+                    className={box + " w-28"}
+                    inputMode="decimal"
+                    value={air.percent}
+                    onChange={(e) => setAir({ ...air, percent: e.target.value })}
+                  />
+                </label>
+                <button disabled={!!busy} onClick={() => saveAirtime(air.enabled)} className={btn + " bg-white ring-1 ring-line"}>
+                  Save %
+                </button>
+                <button
+                  disabled={!!busy}
+                  onClick={() => saveAirtime(!air.enabled)}
+                  className={btn + " " + (air.enabled ? "bg-paper text-ink ring-1 ring-line" : "bg-gold text-white")}
+                >
+                  {busy === "airtime" ? "Saving..." : air.enabled ? "Turn airtime off" : "Turn airtime on"}
+                </button>
+              </div>
+              <p className="mt-2 text-[11px] text-ink/55">
+                Example at {Number(air.percent) || 0}%: GH&#8373;10 airtime gives the vendor GH&#8373;
+                {((Number(air.percent) || 0) / 10).toFixed(2)}. Set it no higher than the discount Muviin gives you.
+              </p>
+            </div>
           )}
 
           <h2 className="mt-6 text-lg font-black">1. Pick a network</h2>

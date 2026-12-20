@@ -15,7 +15,7 @@ async function handle(input: any) {
   const admin: any = createAdminClient();
   const { data: order } = await admin
     .from("orders")
-    .select("id, supplier, supplier_order_id")
+    .select("id, supplier, supplier_order_id, product_name")
     .eq("supplier", "muviin")
     .eq("supplier_order_id", ref)
     .maybeSingle();

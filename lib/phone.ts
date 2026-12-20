@@ -51,5 +51,15 @@ export function cleanPhoneTyping(raw: any): string {
   return (plus ? "+" : "") + digitsOf(s).slice(0, 15);
 }
 
+// Which network a Ghana number belongs to (for airtime): "mtn", "telecel", "at" or ""
+export function networkOf(raw: any): "mtn" | "telecel" | "at" | "" {
+  const local = ghanaLocal(raw) || String(raw || "").replace(/\D/g, "");
+  const p = local.slice(0, 3);
+  if (["024", "054", "055", "059", "025", "053"].indexOf(p) !== -1) return "mtn";
+  if (["020", "050"].indexOf(p) !== -1) return "telecel";
+  if (["026", "056", "027", "057"].indexOf(p) !== -1) return "at";
+  return "";
+}
+
 // END OF FILE
   

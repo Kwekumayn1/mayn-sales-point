@@ -9,7 +9,13 @@ import {
   beneficiaryOf,
 } from "@/lib/suppliers/justice";
 import { xpresPlaceOrder, xpresGetOrder, mapXpresStatus } from "@/lib/suppliers/xpres";
-import { muviinBuyData, muviinGetStatus, mapMuviinStatus } from "@/lib/suppliers/muviin";
+import {
+  muviinBuyData,
+  muviinGetStatus,
+  muviinBuyAirtime,
+  muviinGetAirtimeStatus,
+  mapMuviinStatus,
+} from "@/lib/suppliers/muviin";
 import { alertVendor } from "@/lib/sms/order-alerts";
 
 // Which supplier handles an order:
@@ -17,12 +23,13 @@ import { alertVendor } from "@/lib/sms/order-alerts";
 //   AT BigTime data -> Justice Data Shop ("justice"), network AIRTELTIGO_BIGTIME
 //   ATishare data   -> XpresPortal ("xpres")
 //   Instant Data    -> Muviin ("muviin"), packages linked on the admin Instant Data page
+//   Airtime         -> Muviin ("muviin"), any amount (see create_airtime_order)
 const ORDER_FIELDS =
   "id, order_number, status, product_name, variant_id, variant_name, custom_field_values, supplier_status, supplier_order_id";
 
 // Paid orders a supplier can take (used to find orders waiting to be sent)
 export const SUPPLIER_PRODUCTS =
-  "product_name.ilike.%instant data%,product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%,product_name.ilike.%bigtime%,product_name.ilike.%big time%";
+  "product_name.ilike.%instant data%,product_name.ilike.airtime%,product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%,product_name.ilike.%bigtime%,product_name.ilike.%big time%";
 
 export function isBigTime(productName: any): boolean {
   return /big\s*time/i.test(String(productName || ""));
@@ -39,8 +46,13 @@ export function isInstantData(productName: any): boolean {
   return /instant\s*data/i.test(String(productName || ""));
 }
 
+// Airtime orders (product "Airtime")
+export function isAirtime(productName: any): boolean {
+  return /^airtime\b/i.test(String(productName || "").trim());
+}
+
 export function supplierFor(productName: any): "justice" | "xpres" | "muviin" | "" {
-  if (isInstantData(productName)) return "muviin";
+  if (isInstantData(productName) || isAirtime(productName)) return "muviin";
   if (networkOf(productName) === "MTN") return "justice";
   if (isBigTime(productName)) return "justice";
   if (isAtIshare(productName)) return "xpres";
@@ -95,7 +107,15 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
 
   // Instant Data: find the Muviin bundle linked to this package
   let bundleId = 0;
-  if (plan.supplier === "muviin") {
+  const airtime = plan.supplier === "muviin" && isAirtime(order.product_name);
+  const cf: any = order.custom_field_values || {};
+  const airtimeAmount = Number(cf["Airtime amount"] || 0);
+  const airtimeNetwork = String(cf["Network"] || "").toLowerCase();
+  if (airtime) {
+    if (!(airtimeAmount >= 1) || ["mtn", "telecel", "at"].indexOf(airtimeNetwork) < 0) {
+      return { result: "skipped", note: "This airtime order has no amount or network." };
+    }
+  } else if (plan.supplier === "muviin") {
     const { data: link } = await admin
       .from("muviin_bundles")
       .select("bundle_id")
@@ -118,7 +138,9 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   let placed: any;
   if (plan.supplier === "muviin") {
     const extRef = opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
-    placed = await muviinBuyData({ bundleId, phone: plan.phone, extRef });
+    placed = airtime
+      ? await muviinBuyAirtime({ phone: plan.phone, amount: airtimeAmount, network: airtimeNetwork, extRef })
+      : await muviinBuyData({ bundleId, phone: plan.phone, extRef });
   } else if (plan.supplier === "xpres") {
     const reference =
       opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
@@ -194,15 +216,18 @@ export async function syncOne(order: any) {
   if (!order || !order.supplier_order_id) return { ok: false, note: "No supplier order id." };
 
   let supplier = order.supplier;
-  if (supplier === undefined) {
-    const { data: row } = await admin.from("orders").select("supplier").eq("id", order.id).maybeSingle();
-    supplier = row ? row.supplier : null;
+  if (supplier === undefined || order.product_name === undefined) {
+    const { data: row } = await admin.from("orders").select("supplier, product_name").eq("id", order.id).maybeSingle();
+    if (supplier === undefined) supplier = row ? row.supplier : null;
+    if (order.product_name === undefined) order = { ...order, product_name: row ? row.product_name : "" };
   }
 
   let got: any;
   let mapped: "completed" | "failed" | "pending";
   if (supplier === "muviin") {
-    got = await muviinGetStatus(order.supplier_order_id);
+    got = isAirtime(order.product_name)
+      ? await muviinGetAirtimeStatus(order.supplier_order_id)
+      : await muviinGetStatus(order.supplier_order_id);
     if (!got.ok) return { ok: false, note: got.message };
     mapped = mapMuviinStatus(got.status);
   } else if (supplier === "xpres") {

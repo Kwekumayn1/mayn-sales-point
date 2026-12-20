@@ -162,6 +162,36 @@ export async function muviinGetStatus(extRef: string): Promise<{ ok: true; statu
   return { ok: true, status: String((r.data && r.data.status) || "pending").toUpperCase() };
 }
 
+// Airtime: any amount GHS 1-500. network is "mtn", "telecel" or "at".
+export async function muviinBuyAirtime(p: { phone: string; amount: number; network: string; extRef: string }) {
+  const r = await call(
+    {
+      func: "BuyAirtime",
+      phone: p.phone,
+      amount: Math.round(Number(p.amount) * 100) / 100,
+      network: p.network,
+      extRef: p.extRef,
+    },
+    20000
+  );
+  console.log("muviin BuyAirtime", p.extRef, r.kind, r.kind === "ok" ? JSON.stringify(r.data).slice(0, 200) : (r as any).message);
+  if (r.kind === "ok") {
+    const st = String((r.data && (r.data.airtimeStatus || r.data.status)) || "pending");
+    return { outcome: "sent" as const, id: p.extRef, status: st.toUpperCase() };
+  }
+  if (r.kind === "error" && r.httpStatus < 500) {
+    return { outcome: "rejected" as const, message: "Muviin: " + r.message };
+  }
+  return { outcome: "unknown" as const, message: "Muviin: " + r.message };
+}
+
+export async function muviinGetAirtimeStatus(extRef: string): Promise<{ ok: true; status: string } | { ok: false; message: string }> {
+  const r = await call({ func: "GetAirtimeStatus", extRef }, 10000);
+  if (r.kind !== "ok") return { ok: false, message: r.message };
+  const d = r.data || {};
+  return { ok: true, status: String(d.airtimeStatus || d.status || "pending").toUpperCase() };
+}
+
 export function mapMuviinStatus(s: any): "completed" | "failed" | "pending" {
   const t = String(s || "").toLowerCase();
   if (t === "success" || t === "successful" || t === "delivered" || t === "completed") return "completed";

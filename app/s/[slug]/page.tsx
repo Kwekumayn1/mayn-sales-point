@@ -57,6 +57,15 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
   const [paidOrder, setPaidOrder] = useState("");
   const [hasChecker, setHasChecker] = useState(false);
   const [query, setQuery] = useState("");
+  const [airtimeOn, setAirtimeOn] = useState(false);
+
+  // Airtime button shows only when the admin has airtime switched on
+  useEffect(() => {
+    fetch("/api/airtime/initiate")
+      .then((r) => r.json())
+      .then((j) => setAirtimeOn(!!(j && j.enabled)))
+      .catch(() => setAirtimeOn(false));
+  }, []);
 
   // Results Checker button shows only when the admin has services switched on
   useEffect(() => {
@@ -263,6 +272,24 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
           </div>
         )}
       </header>
+
+      {airtimeOn && vendorId && (
+        <a
+          href={
+            "/airtime?vendor=" + encodeURIComponent(String(vendorId)) +
+            "&store=" + encodeURIComponent(String(storeName || "")) +
+            "&back=" + encodeURIComponent("/s/" + params.slug)
+          }
+          className="msp-rise msp-lift mb-3 flex items-center justify-between overflow-hidden rounded-2xl p-4 text-white shadow-lg"
+          style={{ backgroundImage: "linear-gradient(120deg,#FFCC00 0%,#E60000 52%,#0057B8 100%)" }}
+        >
+          <span>
+            <span className="block text-lg font-black drop-shadow">Buy airtime</span>
+            <span className="block text-xs font-semibold text-white/90 drop-shadow">MTN, Telecel and AT. Any amount from GH&#8373;1.</span>
+          </span>
+          <span className="rounded-pill bg-white px-4 py-2 text-sm font-black text-ink">Top up</span>
+        </a>
+      )}
 
       {hasChecker && (
         <a

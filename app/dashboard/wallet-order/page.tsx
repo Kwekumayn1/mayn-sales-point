@@ -106,6 +106,18 @@ export default function WalletOrderPage() {
         className="mt-4 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
       />
 
+      <Link
+        href="/dashboard/wallet-order/airtime"
+        className="msp-lift mt-4 flex items-center justify-between rounded-2xl p-4 text-white shadow-md"
+        style={{ backgroundImage: "linear-gradient(120deg,#FFCC00 0%,#E60000 52%,#0057B8 100%)" }}
+      >
+        <span>
+          <span className="block text-base font-black drop-shadow">Airtime</span>
+          <span className="block text-xs font-semibold text-white/90 drop-shadow">Any amount, MTN, Telecel and AT</span>
+        </span>
+        <span className="rounded-pill bg-white px-4 py-2 text-sm font-black text-ink">Buy</span>
+      </Link>
+
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       {loading && <p className="mt-4 text-sm text-ink/60">Loading...</p>}
       {!loading && tiles.length === 0 && <p className="mt-4 text-sm text-ink/60">No products found.</p>}

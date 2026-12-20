@@ -83,6 +83,17 @@ export async function POST(request: Request) {
     });
   }
 
+  // Airtime: on/off and the vendor % (same for every vendor)
+  if (action === "airtime_get") {
+    const { data } = await admin.rpc("airtime_info");
+    return NextResponse.json({ airtime: data || { enabled: false, percent: 0 } });
+  }
+  if (action === "airtime_set") {
+    const { error } = await userDb.rpc("airtime_admin_set", { p_enabled: !!body.enabled, p_percent: Number(body.percent) });
+    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  }
+
   if (action === "bundles") {
     const r = await muviinBundles(Number(body.networkId));
     if (!r.ok) return NextResponse.json({ error: r.message }, { status: 502 });
