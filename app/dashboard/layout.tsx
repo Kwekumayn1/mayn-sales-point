@@ -55,6 +55,7 @@ const ADMIN_ITEMS: Item[] = [
   { href: "/dashboard/admin/notify", label: "Send notification" },
   { href: "/dashboard/admin/wallets", label: "Wallet top-ups" },
   { href: "/dashboard/admin/withdrawals", label: "Withdrawals" },
+  { href: "/dashboard/admin/refunds", label: "Refunds" },
   { href: "/dashboard/admin/sms-prices", label: "SMS prices" },
   { href: "/dashboard/admin/sms-provider", label: "SMS provider" },
   { href: "/dashboard/admin/ussd-prices", label: "USSD prices" },

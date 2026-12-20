@@ -206,6 +206,7 @@ export default function AdminWithdrawalsPage() {
   const [allowed, setAllowed] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
   const [filter, setFilter] = useState("open");
+  const [refundsWaiting, setRefundsWaiting] = useState(0);
 
   useEffect(() => {
     void load();
@@ -239,6 +240,15 @@ export default function AdminWithdrawalsPage() {
       .limit(500);
     setRows(data || []);
     setLoading(false);
+    // Refunds take back vendors' shares (and cut pending withdrawals), so do them first
+    try {
+      const res = await fetch("/api/admin/refunds", { cache: "no-store" });
+      const j: any = await res.json();
+      const list: any[] = j && j.ok ? j.rows || [] : [];
+      setRefundsWaiting(list.filter((x: any) => x.status === "pending" || x.status === "refunding").length);
+    } catch {
+      setRefundsWaiting(0);
+    }
   }
 
   if (loading) return <main className="mx-auto max-w-3xl px-4 py-10 text-lg font-semibold text-black">Loading...</main>;
@@ -266,6 +276,16 @@ export default function AdminWithdrawalsPage() {
         {open.length} waiting &middot; {CEDI}
         {openTotal.toFixed(2)} to send. Paid requests clear from here 24 hours after you mark them paid.
       </p>
+
+      {refundsWaiting > 0 && (
+        <a
+          href="/dashboard/admin/refunds"
+          className="mt-4 block rounded-xl border-2 border-red-700 bg-red-50 p-3 text-base font-extrabold text-red-800"
+        >
+          {refundsWaiting} refund request(s) waiting. Do refunds first: they take back vendors&apos; shares and can
+          reduce these withdrawals. Tap to open Refunds.
+        </a>
+      )}
 
       <div className="mt-4 grid grid-cols-3 gap-2">
         {tabs.map((t: any) => (

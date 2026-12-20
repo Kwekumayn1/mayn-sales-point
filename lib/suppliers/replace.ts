@@ -15,13 +15,14 @@ import {
 } from "@/lib/suppliers/justice";
 import { syncOne } from "@/lib/suppliers/dispatch";
 import { ghanaLocal, networkOf as phoneNetwork } from "@/lib/phone";
+import { OPEN_REFUND, queuedLongEnough } from "@/lib/suppliers/queue-rules";
 
 const MAX_REPLACES = 3;
 const MAX_CODE_TRIES = 5;
 const STALE_MS = 2 * 60 * 1000; // a replace that stopped midway can be resumed after 2 minutes
 
 const FIELDS =
-  "id, order_number, vendor_id, status, product_name, variant_name, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, replace_started_at";
+  "id, order_number, vendor_id, status, product_name, variant_name, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, replace_started_at, queued_at, supplier_sent_at, created_at";
 
 type Result = { ok: boolean; message: string };
 
@@ -125,8 +126,19 @@ export async function replaceQueuedNumber(p: {
     return { ok: false, message: "This replace stopped midway. The admin will check it. Please contact the admin." };
   }
 
-  if (!stale && !(order.supplier_status === "sent" && /QUEUE/i.test(String(order.supplier_message || "")))) {
-    return { ok: false, message: "Only orders queued for MTN number verification can be replaced." };
+  if (!stale) {
+    // Queued at Justice for 2+ hours (many clear by themselves before that)
+    const gate = queuedLongEnough(order);
+    if (!gate.ok) return gate;
+    const { data: openRefund } = await admin
+      .from("refund_requests")
+      .select("id")
+      .eq("order_id", order.id)
+      .in("status", OPEN_REFUND)
+      .limit(1);
+    if (openRefund && openRefund.length) {
+      return { ok: false, message: "A refund is requested for this order, so the number can't be replaced." };
+    }
   }
   const oldId = String(order.supplier_order_id || "");
   if (!oldId) return { ok: false, message: "This order has no Justice reference. Please contact the admin." };
@@ -216,6 +228,7 @@ export async function replaceQueuedNumber(p: {
       supplier_order_id: placed.id,
       supplier_message: placed.status,
       supplier_sent_at: new Date().toISOString(),
+      queued_at: null, // a new queue (if any) starts its own 2 hours
     };
   } else if (placed.outcome === "rejected") {
     outcome = "failed";

@@ -108,7 +108,7 @@ export default async function DashboardPage() {
   for (let from = 0; ; from += 1000) {
     const { data: rows } = await db
       .from("wallet_transactions")
-      .select("amount, wallet_type, created_at")
+      .select("amount, wallet_type, created_at, reason")
       .eq("vendor_id", user.id)
       .range(from, from + 999);
     const list: any[] = rows ?? [];
@@ -116,15 +116,29 @@ export default async function DashboardPage() {
       const amt = Number(t.amount);
       if (t.wallet_type === "profit") {
         profit += amt;
-        if (amt > 0 && t.created_at && new Date(t.created_at).getTime() >= monthStart) {
-          earnedMonth += amt;
-        }
+        const why = String(t.reason || "");
+        const thisMonth = !!t.created_at && new Date(t.created_at).getTime() >= monthStart;
+        // Earnings this month: profits in, minus profits taken back by refunds
+        // (released withdrawal money is not new earnings)
+        if (thisMonth && amt > 0 && !why.startsWith("Withdrawal")) earnedMonth += amt;
+        if (thisMonth && why.startsWith("Refund debit")) earnedMonth += amt;
       } else if (t.wallet_type === "purchase") {
         purchase += amt;
       }
     }
     if (list.length < 1000) break;
   }
+
+  // Refund debit alerts (last 7 days): profit taken back because an order was refunded
+  const { data: debitRows } = await db
+    .from("wallet_transactions")
+    .select("id, amount, wallet_type, reason, created_at")
+    .eq("vendor_id", user.id)
+    .or("reason.like.Refund debit:%,reason.like.Withdrawal reduced for%")
+    .gte("created_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(20);
+  const debits: any[] = debitRows ?? [];
 
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
@@ -284,6 +298,30 @@ export default async function DashboardPage() {
 
       {/* Admin: today's business and what needs attention */}
       {isAdmin && <AdminOverview />}
+
+      {/* Refund debit alerts */}
+      {debits.length > 0 && (
+        <section className="mt-6 rounded-2xl border-2 border-red-600 bg-red-50 p-4">
+          <h2 className="text-base font-black text-red-800">Refund debit alert</h2>
+          <p className="mt-1 text-xs font-semibold text-red-900/80">
+            An order you earned from was refunded to the customer, so the profit from it was taken back.
+          </p>
+          <ul className="mt-2 space-y-2">
+            {debits.map((d: any) => (
+              <li key={d.id} className="rounded-xl bg-white p-3 text-sm text-ink">
+                <span className="font-black text-red-700">
+                  {Number(d.amount) < 0 ? "-" : ""}GH&#8373;{Math.abs(Number(d.amount)).toFixed(2)}
+                </span>{" "}
+                {d.wallet_type === "team" ? "(team wallet) " : ""}
+                {String(d.reason || "")
+                  .replace(/^Refund debit: /, "Taken back for ")
+                  .replace(/^Withdrawal reduced for /, "Released from your pending withdrawal for ")}
+                <span className="block text-[11px] text-ink/50">{new Date(d.created_at).toLocaleString("en-GB")}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Wallets */}
       {isAdmin && <h2 className="mt-8 text-lg font-black text-ink">Your own wallet</h2>}

@@ -243,12 +243,30 @@ export async function syncOne(order: any) {
   // What the order said before this check, so vendor SMS alerts go out only on a real change
   const { data: before } = await admin
     .from("orders")
-    .select("status, supplier_status, supplier_order_id")
+    .select("status, supplier_status, supplier_order_id, queued_at")
     .eq("id", order.id)
     .maybeSingle();
-  // The number is being replaced, or this answer is about the old (cancelled) supplier order: ignore it
-  if (before && (before.supplier_status === "replacing" || before.supplier_order_id !== order.supplier_order_id)) {
-    return { ok: false, note: "Order is being replaced or was resent; old status ignored." };
+  // The number is being replaced or the order refunded, or this answer is about an old
+  // (cancelled) supplier order: ignore it
+  if (
+    before &&
+    (before.supplier_status === "replacing" ||
+      before.supplier_status === "refunding" ||
+      before.supplier_order_id !== order.supplier_order_id)
+  ) {
+    return { ok: false, note: "Order is being replaced or refunded, or was resent; old status ignored." };
+  }
+  // Justice moved the order out of QUEUED: a refund still waiting for the admin is no longer valid
+  if (String(got.status || "").toUpperCase().indexOf("QUEUE") === -1) {
+    await admin
+      .from("refund_requests")
+      .update({
+        status: "rejected",
+        admin_note: "Justice moved the order to " + String(got.status || "another status") + " before the refund.",
+        decided_at: new Date().toISOString(),
+      })
+      .eq("order_id", order.id)
+      .eq("status", "pending");
   }
 
   if (mapped === "completed") {
@@ -257,7 +275,7 @@ export async function syncOne(order: any) {
       .update({ supplier_status: "completed", supplier_message: got.status, status: "delivered" })
       .eq("id", order.id)
       .eq("supplier_order_id", order.supplier_order_id)
-      .neq("supplier_status", "replacing");
+      .not("supplier_status", "in", "(replacing,refunding)");
     if (before && before.status !== "delivered") await alertVendor(order.id, "delivered");
   } else if (mapped === "failed") {
     await admin
@@ -265,14 +283,18 @@ export async function syncOne(order: any) {
       .update({ supplier_status: "failed", supplier_message: got.status, status: "paid" })
       .eq("id", order.id)
       .eq("supplier_order_id", order.supplier_order_id)
-      .neq("supplier_status", "replacing");
+      .not("supplier_status", "in", "(replacing,refunding)");
   } else {
+    const isQueued = String(got.status || "").toUpperCase().indexOf("QUEUE") !== -1;
+    const upd: any = { supplier_message: got.status };
+    // Remember when it was first seen queued (Replace / Refund open 2 hours later)
+    if (isQueued && before && !before.queued_at) upd.queued_at = new Date().toISOString();
     await admin
       .from("orders")
-      .update({ supplier_message: got.status })
+      .update(upd)
       .eq("id", order.id)
       .eq("supplier_order_id", order.supplier_order_id)
-      .neq("supplier_status", "replacing");
+      .not("supplier_status", "in", "(replacing,refunding)");
     // Justice "QUEUED": MTN is verifying a number new to MTN UP2U
     if (String(got.status || "").toUpperCase().indexOf("QUEUE") !== -1) await alertVendor(order.id, "queued");
   }

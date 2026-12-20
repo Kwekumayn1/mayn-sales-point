@@ -1,0 +1,229 @@
+// Cash refunds for MTN orders stuck in QUEUED at Justice (2+ hours).
+// Vendor asks (with the customer's code from the payment SMS, when one was sent).
+// Admin taps Refund: the order is cancelled at Justice FIRST; only when that is
+// confirmed are all profit/team shares on the order taken back from every vendor
+// in the chain, and the admin is told to send the money to the payer's number.
+// If Justice moves the order out of QUEUED before that, the request is rejected
+// automatically. "Buy for a Customer" orders go straight back to the purchase wallet.
+import { createAdminClient } from "@/lib/supabase/admin";
+import { justiceCancelOrder, justiceGetOrder, normalizePhone } from "@/lib/suppliers/justice";
+import { checkOrderCode } from "@/lib/suppliers/replace";
+import { OPEN_REFUND, queuedLongEnough } from "@/lib/suppliers/queue-rules";
+
+type Result = { ok: boolean; message: string };
+
+const ORDER_FIELDS =
+  "id, order_number, vendor_id, status, product_name, variant_name, unit_price, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, supplier_sent_at, queued_at, created_at";
+
+
+async function payerOf(admin: any, orderNumber: string): Promise<string> {
+  const { data: p } = await admin.from("order_payers").select("payer_number, source").eq("order_number", orderNumber).maybeSingle();
+  if (p && p.payer_number && p.source !== "wallet") return String(p.payer_number);
+  const { data: u } = await admin.from("ussd_orders").select("msisdn").eq("order_number", orderNumber).maybeSingle();
+  if (u && u.msisdn) {
+    const d = String(u.msisdn).replace(/\D/g, "");
+    return d.startsWith("233") ? "0" + d.slice(3) : d;
+  }
+  return "";
+}
+
+// Vendor asks for a refund
+export async function requestRefund(p: {
+  orderNumber: string;
+  code: string;
+  reason: string;
+  userId: string;
+  isAdmin: boolean;
+}): Promise<Result> {
+  const admin: any = createAdminClient();
+  const { data: order } = await admin.from("orders").select(ORDER_FIELDS).eq("order_number", p.orderNumber).maybeSingle();
+  if (!order || (order.vendor_id !== p.userId && !p.isAdmin)) return { ok: false, message: "Order not found." };
+
+  const reason = String(p.reason || "").trim().slice(0, 200);
+  if (reason.length < 3) return { ok: false, message: "Type the reason for the refund." };
+
+  const gate = queuedLongEnough(order);
+  if (!gate.ok) return gate;
+
+  const { data: open } = await admin
+    .from("refund_requests")
+    .select("id, status")
+    .eq("order_id", order.id)
+    .in("status", OPEN_REFUND.concat(["refunded"]));
+  if (open && open.length) return { ok: false, message: "A refund was already requested for this order." };
+
+  const codeOk = await checkOrderCode(admin, order.order_number, p.code, p.isAdmin);
+  if (!codeOk.ok) return codeOk;
+
+  // Paid from the vendor's purchase wallet ("Buy for a Customer")?
+  const { data: wp } = await admin
+    .from("wallet_transactions")
+    .select("id")
+    .eq("related_order_id", order.id)
+    .eq("wallet_type", "purchase")
+    .like("reason", "Wallet purchase%")
+    .limit(1);
+  const kind = wp && wp.length ? "wallet" : "momo";
+  const cf: any = order.custom_field_values || {};
+  const beneficiary = Object.values(cf).map((v: any) => normalizePhone(v)).find((x: any) => !!x) || "";
+
+  const { data: req, error } = await admin
+    .from("refund_requests")
+    .insert({
+      order_id: order.id,
+      order_number: order.order_number,
+      vendor_id: order.vendor_id,
+      kind,
+      amount: Number(order.unit_price || 0),
+      payer_number: kind === "momo" ? await payerOf(admin, order.order_number) : null,
+      beneficiary,
+      reason,
+    })
+    .select("id")
+    .maybeSingle();
+  if (error || !req) {
+    return { ok: false, message: error && error.code === "23505" ? "A refund was already requested for this order." : "Could not save the request. Try again." };
+  }
+
+  if (kind === "wallet") {
+    // No MoMo to send: finish now (cancel at Justice, shares back, money to purchase wallet)
+    const done = await processRefund(req.id);
+    if (!done.ok) return done;
+    return { ok: true, message: "Refunded. GH\u20B5" + Number(order.unit_price).toFixed(2) + " is back in your purchase wallet." };
+  }
+  return { ok: true, message: "Refund requested. The admin will send the money to the number that paid." };
+}
+
+async function reject(admin: any, id: string, note: string, fromStatus: string[]) {
+  await admin
+    .from("refund_requests")
+    .update({ status: "rejected", admin_note: note, decided_at: new Date().toISOString() })
+    .eq("id", id)
+    .in("status", fromStatus);
+}
+
+// Admin taps Refund (or a wallet refund runs straight away)
+export async function processRefund(id: string): Promise<Result> {
+  const admin: any = createAdminClient();
+  const { data: r } = await admin.from("refund_requests").select("*").eq("id", id).maybeSingle();
+  if (!r) return { ok: false, message: "Refund request not found." };
+  if (r.status !== "pending") return { ok: false, message: "This request is already " + r.status + "." };
+
+  const { data: order } = await admin.from("orders").select(ORDER_FIELDS).eq("id", r.order_id).maybeSingle();
+  const oldId = order ? String(order.supplier_order_id || "") : "";
+  if (!order || !oldId || order.supplier_status !== "sent") {
+    await reject(admin, id, "The order is no longer waiting at Justice.", ["pending"]);
+    return { ok: false, message: "Rejected automatically: the order is no longer waiting at Justice." };
+  }
+
+  // Fresh status: must still be queued
+  const g: any = await justiceGetOrder(oldId);
+  if (!g.ok) return { ok: false, message: "Could not reach Justice. Try again in a moment." };
+  const st = String(g.status || "").toUpperCase();
+  if (st.indexOf("QUEUE") === -1) {
+    await reject(admin, id, "Justice moved the order to " + (st || "another status") + " before the refund.", ["pending"]);
+    return { ok: false, message: "Rejected automatically: Justice now shows the order as " + (st || "changed") + "." };
+  }
+
+  // Claim the request and the order (no double taps, no Replace at the same time)
+  const { data: claimed } = await admin
+    .from("refund_requests")
+    .update({ status: "refunding" })
+    .eq("id", id)
+    .eq("status", "pending")
+    .select("id");
+  if (!claimed || !claimed.length) return { ok: false, message: "This request is being handled already." };
+  const { data: lock } = await admin
+    .from("orders")
+    .update({ supplier_status: "refunding" })
+    .eq("id", order.id)
+    .eq("supplier_status", "sent")
+    .eq("supplier_order_id", oldId)
+    .select("id");
+  if (!lock || !lock.length) {
+    await admin.from("refund_requests").update({ status: "pending" }).eq("id", id).eq("status", "refunding");
+    return { ok: false, message: "The order is busy (maybe a number replace). Try again in a minute." };
+  }
+  const unlock = async () => {
+    await admin.from("orders").update({ supplier_status: "sent" }).eq("id", order.id).eq("supplier_status", "refunding");
+  };
+
+  // Cancel at Justice (Justice refunds our Justice wallet)
+  const c: any = await justiceCancelOrder(oldId);
+  if (c.outcome !== "cancelled") {
+    const again: any = await justiceGetOrder(oldId);
+    const st2 = String((again && again.status) || "").toUpperCase();
+    if (!(again && again.ok && (st2 === "CANCELLED" || st2 === "CANCELED"))) {
+      await unlock();
+      if (c.outcome === "refused") {
+        await reject(admin, id, "Justice did not cancel the order: " + c.message, ["refunding"]);
+        return { ok: false, message: "Rejected automatically: Justice did not cancel the order (" + c.message + ")." };
+      }
+      await admin.from("refund_requests").update({ status: "pending" }).eq("id", id).eq("status", "refunding");
+      return { ok: false, message: "Could not confirm the cancel at Justice. Nothing was changed; try again." };
+    }
+  }
+
+  // Cancelled: take back all shares, mark the order Refunded (one database step)
+  const { data: res, error } = await admin.rpc("msp_refund_complete", { p_request: id });
+  if (error) {
+    console.log("refund complete failed", r.order_number, error.message);
+    return { ok: false, message: "Cancelled at Justice, but saving failed: " + error.message + ". Tap Refund again." };
+  }
+  const debited = res && res.debited ? Number(res.debited) : 0;
+  return {
+    ok: true,
+    message:
+      r.kind === "wallet"
+        ? "Refunded to the vendor's purchase wallet."
+        : "Cancelled at Justice. GH\u20B5" + debited.toFixed(2) + " in shares taken back. Now send GH\u20B5" +
+          Number(r.amount).toFixed(2) + " to " + (r.payer_number || "the customer") + ", then tap Money sent.",
+  };
+}
+
+// A "refunding" request whose step stopped midway (e.g. timeout) can be finished from the admin page
+export async function resumeRefund(id: string): Promise<Result> {
+  const admin: any = createAdminClient();
+  const { data: r } = await admin.from("refund_requests").select("*").eq("id", id).maybeSingle();
+  if (!r || r.status !== "refunding") return { ok: false, message: "Nothing to resume." };
+  const { data: order } = await admin.from("orders").select("supplier_order_id").eq("id", r.order_id).maybeSingle();
+  const oldId = order ? String(order.supplier_order_id || "") : "";
+  if (oldId) {
+    const g: any = await justiceGetOrder(oldId);
+    const st = String((g && g.status) || "").toUpperCase();
+    if (!(g && g.ok && (st === "CANCELLED" || st === "CANCELED"))) {
+      await admin.from("orders").update({ supplier_status: "sent" }).eq("id", r.order_id).eq("supplier_status", "refunding");
+      await admin.from("refund_requests").update({ status: "pending" }).eq("id", id).eq("status", "refunding");
+      return { ok: false, message: "Justice has not cancelled it. The request is back to Pending; tap Refund again." };
+    }
+  }
+  const { error } = await admin.rpc("msp_refund_complete", { p_request: id });
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, message: "Finished. Now send the money and tap Money sent." };
+}
+
+export async function markRefundSent(id: string): Promise<Result> {
+  const admin: any = createAdminClient();
+  const { data } = await admin
+    .from("refund_requests")
+    .update({ status: "refunded", decided_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "sending")
+    .select("id");
+  return data && data.length ? { ok: true, message: "Marked as refunded." } : { ok: false, message: "Only refunds waiting for the money can be marked sent." };
+}
+
+export async function rejectRefund(id: string, note: string): Promise<Result> {
+  const n = String(note || "").trim();
+  if (n.length < 3) return { ok: false, message: "Type the reason for rejecting. The vendor will see it." };
+  const admin: any = createAdminClient();
+  const { data } = await admin
+    .from("refund_requests")
+    .update({ status: "rejected", admin_note: n, decided_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "pending")
+    .select("id");
+  return data && data.length ? { ok: true, message: "Rejected." } : { ok: false, message: "Only pending requests can be rejected." };
+}
+
+// END OF FILE
