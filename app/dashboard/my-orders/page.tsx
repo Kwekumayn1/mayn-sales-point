@@ -249,6 +249,7 @@ export default function MyOrdersPage() {
                   queuedAt={(qinfo[r.order_id] && qinfo[r.order_id].queued_at) || r.supplier_sent_at || r.created_at}
                   refundStatus={qinfo[r.order_id] ? qinfo[r.order_id].refund_status : null}
                   refundNote={qinfo[r.order_id] ? qinfo[r.order_id].refund_note : null}
+                  deliveredBefore={!!(qinfo[r.order_id] && qinfo[r.order_id].delivered_before)}
                   onDone={() => void syncAndReload()}
                 />
               </div>

@@ -34,6 +34,7 @@ export default function QueuedActions(props: {
   queuedAt: string | null;
   refundStatus: string | null;
   refundNote: string | null;
+  deliveredBefore?: boolean;
   onDone: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
@@ -51,12 +52,29 @@ export default function QueuedActions(props: {
     return () => clearInterval(t);
   }, []);
 
+  // This number already received MTN data through MSP, so it should not need verification
+  const flag = props.deliveredBefore ? (
+    <p className="mt-2 rounded-lg border-2 border-red-600 bg-red-50 p-2 text-xs font-extrabold text-red-800">
+      Kindly report this particular order to the admin, as this number has a delivered status on previous orders.
+    </p>
+  ) : null;
+
   const st = props.refundStatus || "";
   if (st === "pending" || st === "refunding") {
-    return <p className="mt-2 rounded-lg bg-white p-2 text-xs font-bold text-ink">Refund requested. Waiting for the admin.</p>;
+    return (
+      <div>
+        {flag}
+        <p className="mt-2 rounded-lg bg-white p-2 text-xs font-bold text-ink">Refund requested. Waiting for the admin.</p>
+      </div>
+    );
   }
   if (st === "sending") {
-    return <p className="mt-2 rounded-lg bg-white p-2 text-xs font-bold text-ink">Refund approved. The admin is sending the money.</p>;
+    return (
+      <div>
+        {flag}
+        <p className="mt-2 rounded-lg bg-white p-2 text-xs font-bold text-ink">Refund approved. The admin is sending the money.</p>
+      </div>
+    );
   }
 
   const opensAt = props.queuedAt ? new Date(props.queuedAt).getTime() + WAIT_MS : 0;
@@ -69,6 +87,7 @@ export default function QueuedActions(props: {
     const mins = Math.ceil((opensAt - now) / 60000);
     return (
       <div>
+        {flag}
         {rejected}
         <p className="mt-2 rounded-lg bg-white p-2 text-xs font-semibold text-ink">
           Many queued orders clear by themselves. Replace number and refund open at {clock(opensAt)} (in {mins} min) if
@@ -146,6 +165,7 @@ export default function QueuedActions(props: {
   if (!mode) {
     return (
       <div>
+        {flag}
         {rejected}
         <div className="mt-2 flex flex-wrap gap-2">
           <button onClick={() => setMode("replace")} className={btn + " bg-amber-500"}>
