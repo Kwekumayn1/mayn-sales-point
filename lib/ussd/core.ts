@@ -12,6 +12,7 @@ export type Item = {
   label: string;
   price: number;
   field: string;
+  group?: string; // Instant Data package type: Normal, Video, Social, Midnight...
 };
 export type Step = { message: string; end: boolean; state: string; data: any };
 
@@ -108,6 +109,14 @@ export async function getCategories(
     .map((c) => ({ id: String(c.id), label: String(c.ussd_label).trim() }));
 }
 
+// Muviin package type as customers read it ("Data" is shown as "Normal")
+function niceType(t: any): string {
+  const s = String(t || "").trim();
+  if (!s || /^(data|regular|normal)$/i.test(s)) return "Normal";
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+const GROUP_ORDER = ["Normal", "Video", "Social", "Midnight"];
+
 function isPhoneField(f: any): boolean {
   const label = String(f.label || "");
   if (/card/i.test(label)) return false;
@@ -156,6 +165,19 @@ async function getItems(
     .in("product_id", eids);
   const variants: any[] = variantRows ?? [];
 
+  // Instant Data packages carry a type (Normal, Video, Social, Midnight...)
+  const groupOf: Record<string, string> = {};
+  if (variants.length > 0) {
+    const { data: mb } = await admin
+      .from("muviin_bundles")
+      .select("variant_id, bundle_type")
+      .in(
+        "variant_id",
+        variants.map((v) => v.id)
+      );
+    for (const r of (mb ?? []) as any[]) groupOf[String(r.variant_id)] = niceType(r.bundle_type);
+  }
+
   const vprice: Record<string, number> = {};
   if (variants.length > 0) {
     const { data: vp } = await admin
@@ -195,6 +217,7 @@ async function getItems(
             label: String(v.name).trim().slice(0, 22),
             price,
             field,
+            group: groupOf[String(v.id)],
           });
         }
       }
@@ -215,8 +238,22 @@ async function getItems(
   return items;
 }
 
+// Package types in a category (empty when its packages have no types)
+export async function getGroups(admin: any, vendorId: string, categoryId: string): Promise<string[]> {
+  const items = await getItems(admin, vendorId, categoryId);
+  const set = Array.from(new Set(items.map((i) => i.group).filter((g): g is string => !!g)));
+  const rank = (g: string) => (GROUP_ORDER.indexOf(g) >= 0 ? GROUP_ORDER.indexOf(g) : 99);
+  return set.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
 export async function renderPackages(admin: any, data: any, page: number) {
-  const items = await getItems(admin, data.vendorId, data.categoryId);
+  let items = await getItems(admin, data.vendorId, data.categoryId);
+  // Inside a package type, show only that type, without repeating its name
+  if (data.group) {
+    const g = String(data.group);
+    const word = new RegExp("\\s*\\b" + (g === "Normal" ? "(data|regular|normal)" : g) + "\\b", "i");
+    items = items.filter((i) => i.group === g).map((i) => ({ ...i, label: i.label.replace(word, "").trim() }));
+  }
   if (items.length === 0) return null;
   const pages = Math.ceil(items.length / PAGE_SIZE);
   const p = Math.min(Math.max(page, 1), pages);

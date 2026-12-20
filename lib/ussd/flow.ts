@@ -5,6 +5,7 @@ import {
   siteShort,
   lookupVendor,
   getCategories,
+  getGroups,
   renderPackages,
   orderStatusText,
 } from "@/lib/ussd/core";
@@ -84,6 +85,9 @@ function servicesText(cats: { label: string }[]): string {
   return (
     "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
   );
+}
+function groupsText(groups: string[]): string {
+  return "Select type\n" + groups.map((g, i) => i + 1 + " " + g).join("\n") + "\n0 Back";
 }
 const CODE_TEXT = "Mayn Sales Point\nEnter vendor ID:";
 const RECIPIENT_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
@@ -376,7 +380,12 @@ export async function advance(
     const cats: any[] = data.cats || [];
     if (n === 0) return show("menu", menuText(data.vendorName, data.airOn), data);
     if (n >= 1 && n <= cats.length) {
-      const nd = { ...data, categoryId: cats[n - 1].id };
+      const nd = { ...data, categoryId: cats[n - 1].id, group: "", groups: [] as string[] };
+      // Instant Data: choose the package type first (Normal, Video, Social, Midnight...)
+      const groups = await getGroups(admin, data.vendorId, nd.categoryId);
+      if (groups.length > 1) {
+        return show("ptype", groupsText(groups), { ...nd, groups });
+      }
       const r = await renderPackages(admin, nd, 1);
       if (!r) return invalid("No packages available.");
       return show("package", r.text, {
@@ -385,6 +394,19 @@ export async function advance(
         page: r.page,
         hasMore: r.hasMore,
       });
+    }
+    return invalid();
+  }
+
+  // Package type menu
+  if (state === "ptype") {
+    const groups: string[] = data.groups || [];
+    if (n === 0) return show("service", servicesText(data.cats || []), { ...data, group: "", groups: [] });
+    if (n >= 1 && n <= groups.length) {
+      const nd = { ...data, group: groups[n - 1] };
+      const r = await renderPackages(admin, nd, 1);
+      if (!r) return invalid("No packages available.");
+      return show("package", r.text, { ...nd, pageItems: r.pageItems, page: r.page, hasMore: r.hasMore });
     }
     return invalid();
   }
@@ -403,6 +425,7 @@ export async function advance(
           });
         }
       }
+      if (data.group && (data.groups || []).length > 1) return show("ptype", groupsText(data.groups), data);
       return show("service", servicesText(data.cats || []), data);
     }
     if (n >= 1 && n <= pageItems.length) {
