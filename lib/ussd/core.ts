@@ -252,7 +252,11 @@ export async function renderPackages(admin: any, data: any, page: number) {
   if (data.group) {
     const g = String(data.group);
     const word = new RegExp("\\s*\\b" + (g === "Normal" ? "(data|regular|normal)" : g) + "\\b", "i");
-    items = items.filter((i) => i.group === g).map((i) => ({ ...i, label: i.label.replace(word, "").trim() }));
+    // ...and without "MTN" or "Data" tags: just the size, e.g. "1.54GiB"
+    const tags = /\s*\b(mtn|data|bundle)\b/gi;
+    items = items
+      .filter((i) => i.group === g)
+      .map((i) => ({ ...i, label: i.label.replace(word, "").replace(tags, "").replace(/\s{2,}/g, " ").trim() }));
   }
   if (items.length === 0) return null;
   const pages = Math.ceil(items.length / PAGE_SIZE);
