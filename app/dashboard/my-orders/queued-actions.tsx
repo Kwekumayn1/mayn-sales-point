@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-// Actions on a queued MTN order (shown 2 hours after it was queued):
+// Actions on a queued MTN order (shown 7 hours after it was queued):
 //   Replace number  -> cancel at Justice and resend the same order to another MTN number
 //   Request refund  -> admin cancels at Justice, takes back every share and refunds the payer
 // Orders whose customer got a payment SMS need that SMS code first (customer consent).
-const WAIT_MS = 2 * 60 * 60 * 1000;
+const WAIT_MS = 7 * 60 * 60 * 1000;
 
 function clock(ms: number): string {
   try {

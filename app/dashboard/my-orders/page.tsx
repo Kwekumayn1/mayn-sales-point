@@ -240,7 +240,7 @@ export default function MyOrdersPage() {
                   this order.
                 </p>
                 <p className="mt-1 font-semibold">
-                  Customer can&apos;t wait? After 2 hours in the queue you can replace the number with another MTN
+                  Customer can&apos;t wait? After 7 hours in the queue you can replace the number with another MTN
                   number (the same order is resent), or request a cash refund.
                 </p>
                 <QueuedActions

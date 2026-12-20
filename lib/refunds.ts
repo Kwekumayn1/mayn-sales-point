@@ -1,4 +1,4 @@
-// Cash refunds for MTN orders stuck in QUEUED at Justice (2+ hours).
+// Cash refunds for MTN orders stuck in QUEUED at Justice (7+ hours).
 // Vendor asks (with the customer's code from the payment SMS, when one was sent).
 // Straight away the order is cancelled at Justice; only when that is confirmed are
 // all profit/team shares on the order taken back from every vendor in the chain.

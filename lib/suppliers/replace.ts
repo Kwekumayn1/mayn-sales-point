@@ -127,7 +127,7 @@ export async function replaceQueuedNumber(p: {
   }
 
   if (!stale) {
-    // Queued at Justice for 2+ hours (many clear by themselves before that)
+    // Queued at Justice for 7+ hours (many clear by themselves before that)
     const gate = queuedLongEnough(order);
     if (!gate.ok) return gate;
     const { data: openRefund } = await admin
@@ -228,7 +228,7 @@ export async function replaceQueuedNumber(p: {
       supplier_order_id: placed.id,
       supplier_message: placed.status,
       supplier_sent_at: new Date().toISOString(),
-      queued_at: null, // a new queue (if any) starts its own 2 hours
+      queued_at: null, // a new queue (if any) starts its own 7 hours
     };
   } else if (placed.outcome === "rejected") {
     outcome = "failed";

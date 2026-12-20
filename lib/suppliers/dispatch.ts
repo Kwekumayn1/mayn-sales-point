@@ -287,7 +287,7 @@ export async function syncOne(order: any) {
   } else {
     const isQueued = String(got.status || "").toUpperCase().indexOf("QUEUE") !== -1;
     const upd: any = { supplier_message: got.status };
-    // Remember when it was first seen queued (Replace / Refund open 2 hours later)
+    // Remember when it was first seen queued (Replace / Refund open 7 hours later)
     if (isQueued && before && !before.queued_at) upd.queued_at = new Date().toISOString();
     await admin
       .from("orders")
