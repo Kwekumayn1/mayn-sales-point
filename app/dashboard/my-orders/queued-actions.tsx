@@ -35,6 +35,7 @@ export default function QueuedActions(props: {
   refundStatus: string | null;
   refundNote: string | null;
   deliveredBefore?: boolean;
+  refundPossible?: boolean;
   onDone: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
@@ -171,10 +172,17 @@ export default function QueuedActions(props: {
           <button onClick={() => setMode("replace")} className={btn + " bg-amber-500"}>
             Replace number
           </button>
-          <button onClick={() => setMode("refund")} className={btn + " bg-red-600"}>
-            Request refund
-          </button>
+          {props.refundPossible ? (
+            <button onClick={() => setMode("refund")} className={btn + " bg-red-600"}>
+              Request refund
+            </button>
+          ) : null}
         </div>
+        {!props.refundPossible ? (
+          <p className="mt-2 text-xs font-semibold text-ink">
+            Cash refund isn&apos;t available for this order. You can replace the number instead.
+          </p>
+        ) : null}
       </div>
     );
   }

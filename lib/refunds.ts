@@ -13,6 +13,19 @@ import { OPEN_REFUND, queuedLongEnough } from "@/lib/suppliers/queue-rules";
 
 type Result = { ok: boolean; message: string };
 
+export const NOT_COVERED =
+  "Cash refund isn't available for this order because the profit earned on it can't be fully taken back. You can replace the number instead.";
+
+// Every vendor who earned on the order can give their share back (wallet + pending withdrawals)
+async function sharesCovered(admin: any, orderId: string): Promise<boolean> {
+  const { data, error } = await admin.rpc("msp_refund_coverable", { p_order_id: orderId });
+  if (error) {
+    console.log("refund coverable check failed", orderId, error.message);
+    return false; // unsure -> no cash refund (admin never carries the cost)
+  }
+  return data === true;
+}
+
 const ORDER_FIELDS =
   "id, order_number, vendor_id, status, product_name, variant_name, unit_price, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, supplier_sent_at, queued_at, created_at";
 
@@ -52,6 +65,8 @@ export async function requestRefund(p: {
     .eq("order_id", order.id)
     .in("status", OPEN_REFUND.concat(["refunded"]));
   if (open && open.length) return { ok: false, message: "A refund was already requested for this order." };
+
+  if (!(await sharesCovered(admin, order.id))) return { ok: false, message: NOT_COVERED };
 
   const codeOk = await checkOrderCode(admin, order.order_number, p.code, p.isAdmin);
   if (!codeOk.ok) return codeOk;
@@ -123,6 +138,12 @@ export async function processRefund(id: string): Promise<Result> {
   if (!order || !oldId || order.supplier_status !== "sent") {
     await reject(admin, id, "The order is no longer waiting at Justice.", ["pending"]);
     return { ok: false, message: "Can't refund: the order is no longer waiting at Justice." };
+  }
+
+  // Shares must still be fully recoverable (a vendor may have withdrawn since the request)
+  if (!(await sharesCovered(admin, order.id))) {
+    await reject(admin, id, "Profit on this order can't be fully taken back. Replace the number instead.", ["pending"]);
+    return { ok: false, message: NOT_COVERED };
   }
 
   // Fresh status: must still be queued
