@@ -158,7 +158,9 @@ export async function POST(request: Request) {
     let updated = 0;
     let order = (oldLinks || []).length;
     for (const it of items) {
-      const name = String(it.bundle || "").trim() + (it.validity && !/no expiry/i.test(it.validity) ? " (" + it.validity + ")" : "");
+      // Sizes in GB are shown as GiB on Instant Data packages (e.g. "1.54GiB")
+      const size = String(it.bundle || "").trim().replace(/(\d)\s*GB\b/gi, "$1GiB");
+      const name = size + (it.validity && !/no expiry/i.test(it.validity) ? " (" + it.validity + ")" : "");
       const link = {
         product_id: productId,
         network_id: networkId,
