@@ -27,6 +27,17 @@ function Shell(props: { children?: React.ReactNode }) {
   );
 }
 
+// Pulls the vendor ID out of a messy invite code, e.g. a link pasted twice:
+// "55https://.../signup?ref=55" -> "55"
+function cleanRef(raw: string | null): string | null {
+  let s = (raw || "").trim();
+  if (!s) return null;
+  const i = s.lastIndexOf("ref=");
+  if (i >= 0) s = s.slice(i + 4);
+  const m = s.match(/\d+/);
+  return m ? m[0] : s;
+}
+
 export default function SignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -35,6 +46,7 @@ export default function SignupPage() {
   const [refCode, setRefCode] = useState<string | null>(null);
   const [teamCode, setTeamCode] = useState<string | null>(null);
   const [teamInfo, setTeamInfo] = useState<{ ok: boolean; joins_as?: string; inviter?: string } | null>(null);
+  const [refInfo, setRefInfo] = useState<{ ok: boolean; vendor_id?: string; inviter?: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,10 +81,22 @@ export default function SignupPage() {
     const r = params.get("ref");
     const t = params.get("team");
     const team = t && t.trim() !== "" ? t.trim() : null;
-    setRefCode(r && r.trim() !== "" ? r.trim() : null);
+    const ref = cleanRef(r);
+    setRefCode(ref);
     setTeamCode(team);
     if (!team) {
-      setReady(true);
+      if (!ref) {
+        setReady(true);
+        return;
+      }
+      // Invite links: check the code belongs to a real vendor before showing the form
+      (async () => {
+        const supabase: any = createClient();
+        const { data } = await supabase.rpc("ref_invite_info", { p_code: ref });
+        setRefInfo(data && data.ok ? data : { ok: false });
+        if (data && data.ok && data.vendor_id) setRefCode(String(data.vendor_id));
+        setReady(true);
+      })();
       return;
     }
     // Team links: check who is inviting and what the new account becomes
@@ -115,7 +139,9 @@ export default function SignupPage() {
     setLoading(false);
     if (error) {
       setError(
-        /database error/i.test(error.message)
+        /invitation link/i.test(error.message)
+          ? "This invitation link is not valid. Ask the person who shared it for a new link."
+          : /database error/i.test(error.message)
           ? "We could not create your account. The business name may have just been taken - please try another name."
           : error.message
       );
@@ -136,10 +162,10 @@ export default function SignupPage() {
     );
   }
 
-  if (teamCode && teamInfo && !teamInfo.ok) {
+  if ((teamCode && teamInfo && !teamInfo.ok) || (!teamCode && refCode && refInfo && !refInfo.ok)) {
     return (
       <Shell>
-        <h1 className="text-2xl font-black text-ink">This team link is not valid</h1>
+        <h1 className="text-2xl font-black text-ink">This {teamCode ? "team" : "invitation"} link is not valid</h1>
         <p className="mt-3 text-sm text-ink/70">
           Ask the person who shared it for a new link. If you already have an account, please log in.
         </p>
@@ -196,7 +222,7 @@ export default function SignupPage() {
         </p>
       ) : (
         <p className="mt-2 text-xs text-leaf">
-          You&apos;re joining on the invitation of vendor {refCode}.
+          You&apos;re joining on the invitation of {refInfo && refInfo.inviter ? <b>{refInfo.inviter}</b> : "vendor"} (ID {refCode}).
         </p>
       )}
 
