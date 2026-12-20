@@ -241,21 +241,38 @@ export async function syncOne(order: any) {
   }
 
   // What the order said before this check, so vendor SMS alerts go out only on a real change
-  const { data: before } = await admin.from("orders").select("status").eq("id", order.id).maybeSingle();
+  const { data: before } = await admin
+    .from("orders")
+    .select("status, supplier_status, supplier_order_id")
+    .eq("id", order.id)
+    .maybeSingle();
+  // The number is being replaced, or this answer is about the old (cancelled) supplier order: ignore it
+  if (before && (before.supplier_status === "replacing" || before.supplier_order_id !== order.supplier_order_id)) {
+    return { ok: false, note: "Order is being replaced or was resent; old status ignored." };
+  }
 
   if (mapped === "completed") {
     await admin
       .from("orders")
       .update({ supplier_status: "completed", supplier_message: got.status, status: "delivered" })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .eq("supplier_order_id", order.supplier_order_id)
+      .neq("supplier_status", "replacing");
     if (before && before.status !== "delivered") await alertVendor(order.id, "delivered");
   } else if (mapped === "failed") {
     await admin
       .from("orders")
       .update({ supplier_status: "failed", supplier_message: got.status, status: "paid" })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .eq("supplier_order_id", order.supplier_order_id)
+      .neq("supplier_status", "replacing");
   } else {
-    await admin.from("orders").update({ supplier_message: got.status }).eq("id", order.id);
+    await admin
+      .from("orders")
+      .update({ supplier_message: got.status })
+      .eq("id", order.id)
+      .eq("supplier_order_id", order.supplier_order_id)
+      .neq("supplier_status", "replacing");
     // Justice "QUEUED": MTN is verifying a number new to MTN UP2U
     if (String(got.status || "").toUpperCase().indexOf("QUEUE") !== -1) await alertVendor(order.id, "queued");
   }

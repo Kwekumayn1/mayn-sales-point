@@ -74,7 +74,7 @@ export function alertText(kind: AlertKind, orderNumber: string, pack: string): s
     }
     return (
       sale +
-      " is marked queued. Take the definition from your order history and explain to customer. If necessary, report to admin."
+      " is marked queued. See My Orders to explain to customer, or replace the number if they can't wait."
     );
   };
   const full = make(true);

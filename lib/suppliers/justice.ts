@@ -1,6 +1,6 @@
 const BASE = "https://backend.justicedatashop.com";
 
-async function call(method: "GET" | "POST", path: string, body?: any): Promise<any> {
+async function call(method: "GET" | "POST" | "PUT", path: string, body?: any): Promise<any> {
   const key = process.env.JUSTICE_API_KEY || "";
   if (!key) {
     return { kind: "nokey", message: "JUSTICE_API_KEY is not set on the server." };
@@ -111,6 +111,23 @@ export async function justiceGetOrder(id: string) {
     return { ok: true, status: String(j.payload.status || ""), message: String(j.message || "") };
   }
   return { ok: false, message: String((j && j.message) || "Could not read the order from Justice (HTTP " + r.httpStatus + ").") };
+}
+
+// Cancel a PENDING or QUEUED order; Justice refunds the amount to our Justice wallet.
+// outcome: "cancelled" (confirmed), "refused" (Justice said no, e.g. not queued any more), "unknown"
+export async function justiceCancelOrder(id: string) {
+  const r = await call("PUT", "/api/order/" + encodeURIComponent(id) + "/cancel");
+  if (r.kind === "nokey") return { outcome: "refused", message: r.message };
+  if (r.kind === "network") return { outcome: "unknown", message: r.message };
+  const j = r.json;
+  const st = String((j && j.payload && j.payload.status) || "").toUpperCase();
+  if (j && j.status === true && st === "CANCELLED") {
+    return { outcome: "cancelled", message: String(j.message || "Order cancelled") };
+  }
+  if (j && (j.status === false || (r.httpStatus >= 400 && r.httpStatus < 500))) {
+    return { outcome: "refused", message: String((j && j.message) || "Justice refused (HTTP " + r.httpStatus + ").") };
+  }
+  return { outcome: "unknown", message: "Unclear answer from Justice (HTTP " + r.httpStatus + ")." };
 }
 
 export async function justiceBalance() {

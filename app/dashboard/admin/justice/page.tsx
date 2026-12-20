@@ -42,6 +42,7 @@ function chip(o: any) {
   if (s === "completed") return { text: "Delivered", cls: "bg-green-100 text-green-800" };
   if (s === "failed") return { text: "Failed", cls: "bg-red-100 text-red-800" };
   if (s === "review") return { text: "Needs your check", cls: "bg-red-100 text-red-800" };
+  if (s === "replacing") return { text: "Vendor replacing number", cls: "bg-amber-100 text-amber-800" };
   return { text: s, cls: "bg-gray-100 text-gray-800" };
 }
 
