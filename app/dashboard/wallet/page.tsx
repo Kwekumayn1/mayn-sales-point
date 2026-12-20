@@ -96,7 +96,7 @@ export default function WalletPage() {
         ),
       supabase
         .from("withdrawal_requests")
-        .select("id, amount, momo_network, momo_number, status, created_at")
+        .select("id, amount, momo_network, momo_number, status, admin_note, created_at")
         .eq("vendor_id", user.id)
         .order("created_at", { ascending: false }),
     ]);

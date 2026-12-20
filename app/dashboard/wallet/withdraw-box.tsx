@@ -140,9 +140,12 @@ export default function WithdrawBox(props: { withdrawals: any[]; onChange: () =>
                   <p className="truncate text-[11px] text-ink/50">
                     {w.momo_network} {w.momo_number} | {new Date(w.created_at).toLocaleDateString("en-GB")}
                   </p>
+                  {(w.status === "rejected" || w.status === "failed") && w.admin_note ? (
+                    <p className="text-xs font-bold text-red-700">Reason: {w.admin_note}</p>
+                  ) : null}
                 </div>
                 <span className={"shrink-0 rounded-pill px-3 py-1 text-xs font-bold " + chip(String(w.status))}>
-                  {String(w.status).replace(/_/g, " ")}
+                  {w.status === "requested" ? "requested" : String(w.status).replace(/_/g, " ")}
                 </span>
               </div>
             ))}
