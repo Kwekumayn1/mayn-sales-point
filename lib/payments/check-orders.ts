@@ -36,11 +36,25 @@ export async function checkOrder(admin: any, order: any, autoConfirm: boolean): 
     confirmed = r.ok;
     if (r.ok) verdict.text += " Marked as paid.";
   }
-  // Remember when it was last checked (so the automatic check takes turns)
+  // Remember when it was last checked and exactly what the provider said,
+  // so every waiting order has a recorded answer
+  const note = [
+    look && look.provider ? look.provider : "",
+    look && look.ok ? (look.found ? "found" : "not found") : "unreachable",
+    look && look.txstatus !== undefined && look.txstatus !== "" ? "txstatus " + look.txstatus : "",
+    look && look.code ? "code " + look.code : "",
+    look && look.amount ? "amount " + look.amount : "",
+    look && look.error ? String(look.error).slice(0, 120) : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
   try {
-    await admin.from("orders").update({ pay_checked_at: new Date().toISOString() }).eq("id", order.id);
+    await admin
+      .from("orders")
+      .update({ pay_checked_at: new Date().toISOString(), pay_check_code: verdict.code, pay_check_note: note.slice(0, 300) })
+      .eq("id", order.id);
   } catch {
-    // column not added yet: nothing to remember
+    // columns not added yet: nothing to remember
   }
   return { order, look, verdict, confirmed };
 }
