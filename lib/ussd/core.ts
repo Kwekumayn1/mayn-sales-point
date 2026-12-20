@@ -7,7 +7,7 @@ export const PAGE_SIZE = 5;
 export const MAX_ORDERS_PER_HOUR = 5;
 
 export type Item = {
-  kind: "variant" | "product";
+  kind: "variant" | "product" | "airtime";
   id: string;
   label: string;
   price: number;

@@ -7,7 +7,7 @@ import {
   normalizePhone,
   lookupVendor,
 } from "@/lib/ussd/core";
-import { advance, menuText, findPendingOtp, resumeText } from "@/lib/ussd/flow";
+import { advance, menuText, airtimeOn, findPendingOtp, resumeText } from "@/lib/ussd/flow";
 import {
   UNAVAILABLE_TEXT,
   extractVendorKey,
@@ -109,12 +109,13 @@ export async function POST(request: Request) {
           if (!ok) {
             step = { message: UNAVAILABLE_TEXT, end: true, state: "done", data: {} };
           } else {
-            const text = menuText(vendor.name);
+            const on = await airtimeOn(admin);
+            const text = menuText(vendor.name, on);
             step = {
               message: text,
               end: false,
               state: "menu",
-              data: { vendorId: vendor.id, vendorName: vendor.name, last: text },
+              data: { vendorId: vendor.id, vendorName: vendor.name, airOn: on, last: text },
             };
           }
         } else {

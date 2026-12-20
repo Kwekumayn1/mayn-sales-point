@@ -44,9 +44,42 @@ export type { PendingPay } from "@/lib/ussd/pay";
 // ---------------------------------------------------------------
 // Screens
 // ---------------------------------------------------------------
-export function menuText(name: string): string {
+// Main menu. "Buy Airtime" shows only while the admin has airtime switched on.
+export function menuText(name: string, airOn?: boolean): string {
+  if (airOn) return name + "\n1 Buy dataa\n2 Buy Airtime\n3 Order Status\n4 Help\n5 Results Checker";
   return name + "\n1 Buy dataa\n2 Order Status\n3 Help\n4 Results Checker";
 }
+function menuKeys(airOn?: boolean): string[] {
+  return airOn ? ["data", "airtime", "status", "help", "checker"] : ["data", "status", "help", "checker"];
+}
+
+// Is airtime switched on? (read at most every 30 seconds)
+let airCache: { on: boolean; at: number } | null = null;
+export async function airtimeOn(admin: any): Promise<boolean> {
+  if (airCache && Date.now() - airCache.at < 30000) return airCache.on;
+  let on = false;
+  try {
+    const { data } = await admin.rpc("airtime_info");
+    on = !!(data && data.enabled);
+  } catch {
+    on = false;
+  }
+  airCache = { on, at: Date.now() };
+  return on;
+}
+
+// ---------------------------------------------------------------
+// Airtime screens
+// ---------------------------------------------------------------
+const AIR_NETS: { id: string; name: string }[] = [
+  { id: "mtn", name: "MTN" },
+  { id: "telecel", name: "Telecel" },
+  { id: "at", name: "AT" },
+];
+const AIR_NET_TEXT = "Buy Airtime\nSelect network\n1 MTN\n2 Telecel\n3 AT\n0 Back";
+const AIR_NUM_TEXT = "Enter number to top up\n(e.g. 0241234567)\n0 Back";
+const AIR_NUM2_TEXT = "Enter the number again to confirm\n0 Back";
+const AIR_AMT_TEXT = "Enter airtime amount\n(GHS 1 to 500)\n0 Back";
 function servicesText(cats: { label: string }[]): string {
   return (
     "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
@@ -97,7 +130,14 @@ async function placeOrder(
   fields[item.field] = recipient;
 
   const rpc =
-    item.kind === "variant"
+    item.kind === "airtime"
+      ? await admin.rpc("create_airtime_order", {
+          p_vendor_id: data.vendorId,
+          p_phone: recipient,
+          p_network: String(data.airNet || ""),
+          p_amount: item.price,
+        })
+      : item.kind === "variant"
       ? await admin.rpc("create_variant_order", {
           p_vendor_id: data.vendorId,
           p_variant_id: item.id,
@@ -225,7 +265,7 @@ export async function advance(
 
   // Results Checker screens (lib/ussd/checker.ts)
   const ck = await checkerStep(admin, state, data, input, msisdn, () =>
-    show("menu", menuText(data.vendorName), data)
+    show("menu", menuText(data.vendorName, data.airOn), data)
   );
   if (ck) return ck;
 
@@ -242,7 +282,8 @@ export async function advance(
         if (v) {
           const ok = await chargeSession(admin, v.id, sessionId);
           if (!ok) return done(UNAVAILABLE_TEXT);
-          return show("menu", menuText(v.name), { vendorId: v.id, vendorName: v.name });
+          const on = await airtimeOn(admin);
+          return show("menu", menuText(v.name, on), { vendorId: v.id, vendorName: v.name, airOn: on });
         }
       }
       return show("code", CODE_TEXT, {});
@@ -263,26 +304,77 @@ export async function advance(
     // One session is charged to this vendor (once per Uzo session)
     const ok = await chargeSession(admin, v.id, sessionId);
     if (!ok) return done(UNAVAILABLE_TEXT);
-    return show("menu", menuText(v.name), { vendorId: v.id, vendorName: v.name });
+    const on = await airtimeOn(admin);
+    return show("menu", menuText(v.name, on), { vendorId: v.id, vendorName: v.name, airOn: on });
   }
 
   if (state === "menu") {
-    if (n === 1) {
+    const keys = menuKeys(data.airOn);
+    const key = n >= 1 && n <= keys.length ? keys[n - 1] : "";
+    if (key === "data") {
       const cats = await getCategories(admin);
       if (cats.length === 0) return done("No services available right now.");
       return show("service", servicesText(cats), { ...data, cats });
     }
-    if (n === 2) return done(await orderStatusText(admin, msisdn));
-    if (n === 3) {
+    if (key === "airtime") {
+      if (!(await airtimeOn(admin))) return done("Airtime is not available right now.");
+      return show("air_net", AIR_NET_TEXT, data);
+    }
+    if (key === "status") return done(await orderStatusText(admin, msisdn));
+    if (key === "help") {
       return done("For help, contact your vendor or visit " + siteShort() + ".");
     }
-    if (n === 4) return await checkerStart(admin, data);
+    if (key === "checker") return await checkerStart(admin, data);
     return invalid();
+  }
+
+  // Airtime 1: network first
+  if (state === "air_net") {
+    if (n === 0) return show("menu", menuText(data.vendorName, data.airOn), data);
+    if (n >= 1 && n <= AIR_NETS.length) {
+      return show("air_num", AIR_NUM_TEXT, { ...data, airNet: AIR_NETS[n - 1].id, airNetName: AIR_NETS[n - 1].name });
+    }
+    return invalid();
+  }
+
+  // Airtime 2: the number
+  if (state === "air_num") {
+    if (input === "0") return show("air_net", AIR_NET_TEXT, data);
+    const phone = ghanaLocal(input);
+    if (!phone) return invalid("Wrong number: " + phoneProblem(input));
+    return show("air_num2", AIR_NUM2_TEXT, { ...data, airPhone: phone });
+  }
+
+  // Airtime 3: the same number again; if it differs, back to the first entry
+  if (state === "air_num2") {
+    if (input === "0") return show("air_num", AIR_NUM_TEXT, data);
+    const again = ghanaLocal(input);
+    if (!again || again !== data.airPhone) {
+      const text = "Numbers do not match.\nEnter the right number again\n(e.g. 0241234567)\n0 Back";
+      return show("air_num", text, { ...data, airPhone: "" });
+    }
+    return show("air_amt", AIR_AMT_TEXT, data);
+  }
+
+  // Airtime 4: amount, then confirm (fee not shown, like data)
+  if (state === "air_amt") {
+    if (input === "0") return show("air_num", AIR_NUM_TEXT, data);
+    const amt = Math.round(Number(input) * 100) / 100;
+    if (!/^[0-9]{1,3}(\.[0-9]{1,2})?$/.test(input) || !(amt >= 1 && amt <= 500)) {
+      return invalid("Enter an amount from 1 to 500.");
+    }
+    const fee = (await getFeeSettings(admin)).orderFee;
+    const item: Item = { kind: "airtime", id: "", label: "Airtime", price: amt, field: "Beneficiary number" };
+    const text =
+      "Confirm Airtime\nNetwork: " + (data.airNetName || "") +
+      "\nNumber: " + data.airPhone +
+      "\nAmount: " + amt.toFixed(2) + " GHS\n1 Confirm\n2 Cancel";
+    return show("confirm", text, { ...data, item, recipient: data.airPhone, fee });
   }
 
   if (state === "service") {
     const cats: any[] = data.cats || [];
-    if (n === 0) return show("menu", menuText(data.vendorName), data);
+    if (n === 0) return show("menu", menuText(data.vendorName, data.airOn), data);
     if (n >= 1 && n <= cats.length) {
       const nd = { ...data, categoryId: cats[n - 1].id };
       const r = await renderPackages(admin, nd, 1);
