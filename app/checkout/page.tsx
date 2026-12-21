@@ -12,7 +12,6 @@ export default function CheckoutPage() {
   const [itemLabel, setItemLabel] = useState("");
   const [vendorName, setVendorName] = useState("");
   const [displayPrice, setDisplayPrice] = useState<number | null>(null);
-  const [fee, setFee] = useState(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<any[]>([]);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
@@ -28,15 +27,7 @@ export default function CheckoutPage() {
     const variant = params.get("variant");
     setVendorId(v);
 
-    // The service fee added at checkout
-    fetch("/api/checkout/initiate", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        const f = Number(j && j.order_fee);
-        if (f > 0) setFee(f);
-      })
-      .catch(() => {});
-
+    // The service fee is added by the server and shown only on the payment prompt
     if (!v || (!p && !variant)) {
       setNotFound(true);
       setLoading(false);
@@ -217,7 +208,6 @@ export default function CheckoutPage() {
     );
   }
 
-  const total = displayPrice !== null ? Math.round((displayPrice + fee) * 100) / 100 : null;
   // Fields asking for a phone number (e.g. Beneficiary) get the big number box
   const isPhone = (f: any) => isPhoneField(f.label, f.field_type);
   const pretty = (v: string) => {
@@ -262,23 +252,6 @@ export default function CheckoutPage() {
             <p className="relative mt-1 text-xl font-extrabold">GH&#8373;{displayPrice.toFixed(2)}</p>
           )}
         </div>
-
-        {displayPrice !== null && fee > 0 && (
-          <div className="space-y-1.5 border-b border-line px-5 py-4 text-sm">
-            <div className="flex justify-between text-ink/80">
-              <span>Price</span>
-              <span className="font-semibold">GH&#8373;{displayPrice.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between text-ink/80">
-              <span>Service fee</span>
-              <span className="font-semibold">GH&#8373;{fee.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between border-t border-line pt-2 text-base font-black text-ink">
-              <span>Total to pay</span>
-              <span>GH&#8373;{(total as number).toFixed(2)}</span>
-            </div>
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-5 px-5 py-5">
           {customFields.length === 0 && (
@@ -348,8 +321,6 @@ export default function CheckoutPage() {
               ? "Redirecting to payment\u2026"
               : phoneBlocked
               ? "Enter a correct 10-digit number"
-              : total !== null && fee > 0
-              ? "Pay GH\u20B5" + total.toFixed(2) + " with Mobile Money"
               : "Pay with Mobile Money"}
           </button>
           <p className="flex items-center justify-center gap-1.5 text-center text-xs font-medium text-ink/60">

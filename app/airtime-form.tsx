@@ -42,7 +42,6 @@ export default function AirtimeForm(props: { mode: "store" | "wallet"; vendorId?
 
   const amt = Math.round(Number(amount) * 100) / 100;
   const amountOk = amt >= 1 && amt <= 500;
-  const fee = Number((info && info.order_fee) || 0);
   const pct = Number((info && info.percent) || 0);
   const cost = Math.round(amt * (1 - pct / 100) * 100) / 100;
   const net = NETS.find((n) => n.id === network);
@@ -204,22 +203,15 @@ export default function AirtimeForm(props: { mode: "store" | "wallet"; vendorId?
                 {amt.toFixed(2)}
               </b>
             </div>
-            {props.mode === "store" && fee > 0 && (
-              <div className="flex justify-between">
-                <span className="text-ink/60">Service fee</span>
-                <b>
+            {props.mode !== "store" && (
+              <div className="mt-1 flex justify-between border-t border-line pt-1 text-base">
+                <span className="font-bold">From your wallet</span>
+                <b className="text-gold">
                   {CED}
-                  {fee.toFixed(2)}
+                  {cost.toFixed(2)}
                 </b>
               </div>
             )}
-            <div className="mt-1 flex justify-between border-t border-line pt-1 text-base">
-              <span className="font-bold">{props.mode === "store" ? "You pay" : "From your wallet"}</span>
-              <b className="text-gold">
-                {CED}
-                {(props.mode === "store" ? amt + fee : cost).toFixed(2)}
-              </b>
-            </div>
           </div>
         )}
 
