@@ -19,12 +19,20 @@ export default function WalletCheckoutPage() {
   const [variant, setVariant] = useState<any>(null);
   const [fields, setFields] = useState<any[]>([]);
   const [cost, setCost] = useState(0);
+  const [fee, setFee] = useState(0); // Buy for Customer service charge (from the purchase wallet)
   const [balance, setBalance] = useState(0);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ text: string; order: string } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/checkout/initiate", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: any) => setFee(Number(j && j.wallet_order_fee) || 0))
+      .catch(() => setFee(0));
+  }, []);
 
   async function loadBalance() {
     const { data } = await supabase.rpc("my_wallet_balances");
@@ -75,7 +83,7 @@ export default function WalletCheckoutPage() {
     const v = String(values[f.id] ?? "").trim();
     return isPhoneField(f.label, f.field_type) && (v !== "" || f.is_required) && !ghanaLocal(v);
   });
-  const short = cost > balance + 0.0001;
+  const short = cost + fee > balance + 0.0001;
   const itemLabel = product ? product.name + (variant ? " — " + variant.name : "") : "";
 
   async function buy() {
@@ -182,6 +190,15 @@ export default function WalletCheckoutPage() {
         </div>
 
         <div className="space-y-1.5 border-b border-line px-5 py-4 text-sm">
+          {fee > 0 && !done ? (
+            <div className="flex justify-between text-ink/80">
+              <span>Service charge</span>
+              <span className="font-semibold">
+                {CED}
+                {fee.toFixed(2)}
+              </span>
+            </div>
+          ) : null}
           <div className="flex justify-between text-ink/80">
             <span>Wallet balance</span>
             <span className="font-semibold">
@@ -193,7 +210,7 @@ export default function WalletCheckoutPage() {
             <span>{done ? "New balance" : "Balance after"}</span>
             <span className={short && !done ? "text-red-600" : ""}>
               {CED}
-              {(done ? balance : balance - cost).toFixed(2)}
+              {(done ? balance : balance - cost - fee).toFixed(2)}
             </span>
           </div>
         </div>

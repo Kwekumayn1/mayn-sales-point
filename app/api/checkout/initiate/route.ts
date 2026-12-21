@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // The checkout page asks for the service fee so it can show the total
 export async function GET() {
   const s = await getFeeSettings(createAdminClient());
-  return NextResponse.json({ order_fee: s.orderFee });
+  return NextResponse.json({ order_fee: s.orderFee, wallet_order_fee: s.walletOrderFee });
 }
 
 export async function POST(request: Request) {

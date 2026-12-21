@@ -4,6 +4,7 @@
 
 export type FeeSettings = {
   orderFee: number;
+  walletOrderFee: number; // charged to the vendor's purchase wallet on Buy for Customer orders
   sessionMomoPercent: number;
   paidSmsEnabled: boolean;
   paidSmsTemplate: string;
@@ -11,6 +12,7 @@ export type FeeSettings = {
 
 const NONE: FeeSettings = {
   orderFee: 0,
+  walletOrderFee: 0,
   sessionMomoPercent: 0,
   paidSmsEnabled: false,
   paidSmsTemplate: "",
@@ -32,6 +34,7 @@ export async function getFeeSettings(admin: any): Promise<FeeSettings> {
     if (error || !data) return NONE;
     const value: FeeSettings = {
       orderFee: Math.max(0, round2(Number(data.order_fee))),
+      walletOrderFee: Math.max(0, round2(Number(data.wallet_order_fee) || 0)),
       sessionMomoPercent: Math.max(0, Number(data.ussd_session_momo_percent) || 0),
       paidSmsEnabled: data.paid_sms_enabled === true,
       paidSmsTemplate: typeof data.paid_sms_template === "string" ? data.paid_sms_template.trim() : "",
