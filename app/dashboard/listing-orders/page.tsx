@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { OWN_PRODUCTS } from "@/lib/features";
 
 const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
@@ -14,7 +15,7 @@ function label(s: string) {
   return { text: s, cls: "bg-gray-100 text-gray-800" };
 }
 
-export default function ListingOrdersPage() {
+function ListingOrdersPageInner() {
   const supabase: any = createClient();
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -119,3 +120,16 @@ export default function ListingOrdersPage() {
 }
 
 // END OF FILE
+
+// "Sell own product" is switched off for now (lib/features.ts)
+export default function ListingOrdersPage() {
+  if (!OWN_PRODUCTS) {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-10">
+        <h1 className="text-2xl font-black text-ink">Not available</h1>
+        <p className="mt-2 text-sm text-ink/70">This feature is switched off for now.</p>
+      </main>
+    );
+  }
+  return <ListingOrdersPageInner />;
+}

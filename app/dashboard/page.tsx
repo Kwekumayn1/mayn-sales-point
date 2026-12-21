@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { OWN_PRODUCTS } from "@/lib/features";
 import { createAdminClient } from "@/lib/supabase/admin";
 import ProfitCard from "./profit-card";
 import CopyButton from "./copy-button";
@@ -27,7 +28,7 @@ const VENDOR_ACTIONS: Action[] = [
   { href: "/dashboard/wallet", label: "My Wallet", icon: "👛" },
   { href: "/dashboard/sms", label: "SMS Marketing", icon: "💬" },
   { href: "/dashboard/ussd", label: "My USSD", icon: "📲" },
-  { href: "/dashboard/my-listings", label: "Sell own product", icon: "🏷️" },
+  ...(OWN_PRODUCTS ? [{ href: "/dashboard/my-listings", label: "Sell own product", icon: "🏷️" }] : []),
 ];
 
 const LEVEL1_ACTIONS: Action[] = [

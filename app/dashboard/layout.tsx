@@ -10,6 +10,7 @@ import LogoutButton from "./logout-button";
 import { NavIcon, WalletChip, useWalletBalance } from "./nav-icons";
 import ManagerEarnings from "./manager-earnings";
 import GrowAlert from "./grow-alert";
+import { OWN_PRODUCTS } from "@/lib/features";
 import XmasWidget from "./xmas-widget";
 import ThemePicker from "../theme-picker";
 
@@ -25,8 +26,12 @@ const HOME_ITEMS: Item[] = [
 const VENDOR_ITEMS: Item[] = [
   { href: "/dashboard/store", label: "My Storefront" },
   { href: "/dashboard/products", label: "My Prices" },
-  { href: "/dashboard/my-listings", label: "Sell own product" },
-  { href: "/dashboard/listing-orders", label: "Product orders" },
+  ...(OWN_PRODUCTS
+    ? [
+        { href: "/dashboard/my-listings", label: "Sell own product" },
+        { href: "/dashboard/listing-orders", label: "Product orders" },
+      ]
+    : []),
   { href: "/dashboard/my-orders", label: "My Orders" },
   { href: "/dashboard/wallet", label: "My Wallet" },
   { href: "/dashboard/wallet-order", label: "Buy for Customer" },

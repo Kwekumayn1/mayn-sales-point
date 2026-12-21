@@ -1,3 +1,4 @@
+import { OWN_PRODUCTS } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
@@ -11,6 +12,9 @@ function cleanPhone(raw: string): string | null {
 }
 
 export async function POST(request: Request) {
+  if (!OWN_PRODUCTS) {
+    return NextResponse.json({ error: "This item is not available." }, { status: 404 });
+  }
   try {
     const body: any = await request.json().catch(() => ({}));
     const listingId = String(body.listingId || "");

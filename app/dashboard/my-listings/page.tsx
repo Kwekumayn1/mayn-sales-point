@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { OWN_PRODUCTS } from "@/lib/features";
 import ListingForm, { ListingValues } from "./listing-form";
 
 const FEE_PERCENT = 4;
@@ -16,7 +17,7 @@ function chip(l: any) {
   return { text: "Live on your store", cls: "bg-green-100 text-green-800" };
 }
 
-export default function SellOwnProductPage() {
+function SellOwnProductPageInner() {
   const supabase: any = createClient();
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -216,3 +217,16 @@ export default function SellOwnProductPage() {
 }
 
 // END OF FILE
+
+// "Sell own product" is switched off for now (lib/features.ts)
+export default function SellOwnProductPage() {
+  if (!OWN_PRODUCTS) {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-10">
+        <h1 className="text-2xl font-black text-ink">Not available</h1>
+        <p className="mt-2 text-sm text-ink/70">This feature is switched off for now.</p>
+      </main>
+    );
+  }
+  return <SellOwnProductPageInner />;
+}

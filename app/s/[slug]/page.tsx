@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import ListingBuy from "./listing-buy";
+import { OWN_PRODUCTS } from "@/lib/features";
 
 type Variant = { id: string; name: string; price: number };
 type Card = {
@@ -115,7 +116,7 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
   useEffect(() => {
     const read = () => {
       const h = window.location.hash.replace("#", "");
-      setView(h === "data" || h === "market" ? h : "home");
+      setView(h === "data" || (h === "market" && OWN_PRODUCTS) ? (h as "data" | "market") : "home");
       setQuery("");
     };
     read();
@@ -233,11 +234,10 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
         map.set(p.id, existing);
       });
 
-      // This vendor's own products (shown only on this store link).
-      const { data: ls } = await supabase
-        .from("vendor_listings_public")
-        .select("*")
-        .eq("vendor_id", vendorId);
+      // This vendor's own products (shown only on this store link) — hidden while OWN_PRODUCTS is off
+      const { data: ls } = OWN_PRODUCTS
+        ? await supabase.from("vendor_listings_public").select("*").eq("vendor_id", vendorId)
+        : { data: [] as any[] };
       (ls || []).forEach((l: any) => {
         map.set("L-" + l.id, {
           key: "L-" + l.id,
@@ -374,14 +374,16 @@ export default function StorefrontPage({ params }: { params: { slug: string } })
       href: "/checker?s=" + slugKey,
     });
   }
-  services.push({
-    key: "market",
-    icon: "market",
-    title: "My SuperMarket",
-    sub: marketCards.length ? marketCards.length + " products" : "Shop this store",
-    bg: "linear-gradient(145deg,#D7A6FF 0%,#9B5CF6 55%,#6D28D9 100%)",
-    onClick: () => go("market"),
-  });
+  if (OWN_PRODUCTS) {
+    services.push({
+      key: "market",
+      icon: "market",
+      title: "My SuperMarket",
+      sub: marketCards.length ? marketCards.length + " products" : "Shop this store",
+      bg: "linear-gradient(145deg,#D7A6FF 0%,#9B5CF6 55%,#6D28D9 100%)",
+      onClick: () => go("market"),
+    });
+  }
   services.push({
     key: "track",
     icon: "track",
