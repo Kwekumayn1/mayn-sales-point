@@ -190,15 +190,6 @@ export default function WalletCheckoutPage() {
         </div>
 
         <div className="space-y-1.5 border-b border-line px-5 py-4 text-sm">
-          {fee > 0 && !done ? (
-            <div className="flex justify-between text-ink/80">
-              <span>Service charge</span>
-              <span className="font-semibold">
-                {CED}
-                {fee.toFixed(2)}
-              </span>
-            </div>
-          ) : null}
           <div className="flex justify-between text-ink/80">
             <span>Wallet balance</span>
             <span className="font-semibold">
