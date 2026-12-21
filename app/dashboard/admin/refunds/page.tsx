@@ -105,8 +105,12 @@ function Card(props: { r: any; onSaved: () => void }) {
         <div className="min-w-0">
           <p className="text-lg font-black leading-tight text-black">{r.order_number}</p>
           <p className="mt-0.5 text-sm font-semibold text-black/70">
-            {r.profiles?.full_name || "Vendor"} (ID {r.profiles?.vendor_id}) &middot; {when(r.created_at)}
+            {r.profiles?.full_name || "Vendor"} (ID {r.profiles?.vendor_id})
           </p>
+          {r.orders?.created_at ? (
+            <p className="text-sm font-bold text-black">Bought: {when(r.orders.created_at)}</p>
+          ) : null}
+          <p className="text-sm font-semibold text-black/70">Refund requested: {when(r.created_at)}</p>
         </div>
         <span className={"shrink-0 rounded-full px-3 py-1.5 text-sm font-extrabold " + cls}>{lab}</span>
       </div>

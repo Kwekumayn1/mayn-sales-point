@@ -23,7 +23,7 @@ export async function GET() {
   const { data, error } = await admin
     .from("refund_requests")
     .select(
-      "id, order_number, kind, amount, payer_number, beneficiary, reason, status, admin_note, debited_total, created_at, decided_at, profiles:vendor_id(full_name, vendor_id)"
+      "id, order_number, kind, amount, payer_number, beneficiary, reason, status, admin_note, debited_total, created_at, decided_at, profiles:vendor_id(full_name, vendor_id), orders:order_id(created_at)"
     )
     .or("status.in.(pending,refunding,sending),created_at.gte." + since)
     .order("created_at", { ascending: false })
