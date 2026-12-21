@@ -377,14 +377,14 @@ export async function advance(
     return show("air_amt", AIR_AMT_TEXT, data);
   }
 
-  // Airtime 4: amount, then confirm (fee not shown, like data)
+  // Airtime 4: amount, then confirm (no service charge on airtime)
   if (state === "air_amt") {
     if (input === "0") return show("air_num", AIR_NUM_TEXT, data);
     const amt = Math.round(Number(input) * 100) / 100;
     if (!/^[0-9]{1,3}(\.[0-9]{1,2})?$/.test(input) || !(amt >= 1 && amt <= 500)) {
       return invalid("Enter an amount from 1 to 500.");
     }
-    const fee = (await getFeeSettings(admin)).orderFee;
+    const fee = 0;
     const item: Item = { kind: "airtime", id: "", label: "Airtime", price: amt, field: "Beneficiary number" };
     const text =
       "Confirm Airtime\nNetwork: " + (data.airNetName || "") +

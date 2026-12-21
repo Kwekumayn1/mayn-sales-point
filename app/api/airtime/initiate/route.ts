@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
-import { getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { round2 } from "@/lib/payments/fees";
 import { ghanaLocal, phoneProblem } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +13,8 @@ export const dynamic = "force-dynamic";
 // Once paid, the order is sent to Muviin like Instant Data.
 export async function GET() {
   const admin: any = createAdminClient();
-  const [{ data: info }, fees] = await Promise.all([admin.rpc("airtime_info"), getFeeSettings(admin)]);
-  return NextResponse.json({ ...(info || { enabled: false }), order_fee: fees.orderFee });
+  const { data: info } = await admin.rpc("airtime_info");
+  return NextResponse.json({ ...(info || { enabled: false }), order_fee: 0 }); // no service charge on airtime
 }
 
 export async function POST(request: Request) {
@@ -42,10 +42,9 @@ export async function POST(request: Request) {
 
   const orderNumber: string = row.order_number;
   const price = Number(row.unit_price);
-  const admin: any = createAdminClient();
-  let fee = (await getFeeSettings(admin)).orderFee;
-  if (fee > 0 && !(await recordOrderFee(admin, orderNumber, fee))) fee = 0;
-  const total = round2(price + fee);
+  // No service charge on airtime: the customer pays the airtime amount only
+  const fee = 0;
+  const total = round2(price);
   const siteUrl = process.env.SITE_URL || request.headers.get("origin") || "";
 
   try {
