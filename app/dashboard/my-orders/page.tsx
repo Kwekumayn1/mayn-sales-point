@@ -251,6 +251,7 @@ export default function MyOrdersPage() {
                   refundNote={qinfo[r.order_id] ? qinfo[r.order_id].refund_note : null}
                   deliveredBefore={!!(qinfo[r.order_id] && qinfo[r.order_id].delivered_before)}
                   refundPossible={!!(qinfo[r.order_id] && qinfo[r.order_id].refund_possible)}
+                  refundsPaused={!!(qinfo[r.order_id] && qinfo[r.order_id].refunds_paused)}
                   onDone={() => void syncAndReload()}
                 />
               </div>

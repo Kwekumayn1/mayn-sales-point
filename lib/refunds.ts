@@ -13,6 +13,14 @@ import { OPEN_REFUND, queuedLongEnough } from "@/lib/suppliers/queue-rules";
 
 type Result = { ok: boolean; message: string };
 
+// Admin switch on the Refunds page: while on, vendors can't request refunds (Replace still works)
+export async function refundsPaused(admin: any): Promise<boolean> {
+  const { data } = await admin.from("msp_settings").select("value").eq("key", "refunds_paused").maybeSingle();
+  return !!data && String(data.value) === "on";
+}
+
+export const PAUSED = "Refunds are paused for now. You can replace the number instead.";
+
 export const NOT_COVERED =
   "Cash refund isn't available for this order because the profit earned on it can't be fully taken back. You can replace the number instead.";
 
@@ -53,8 +61,9 @@ export async function requestRefund(p: {
   const { data: order } = await admin.from("orders").select(ORDER_FIELDS).eq("order_number", p.orderNumber).maybeSingle();
   if (!order || (order.vendor_id !== p.userId && !p.isAdmin)) return { ok: false, message: "Order not found." };
 
-  const reason = String(p.reason || "").trim().slice(0, 200);
-  if (reason.length < 3) return { ok: false, message: "Type the reason for the refund." };
+  // Vendors don't type a reason any more
+  const reason = String(p.reason || "").trim().slice(0, 200) || "Refund requested";
+  if (await refundsPaused(admin)) return { ok: false, message: PAUSED };
 
   const gate = queuedLongEnough(order);
   if (!gate.ok) return gate;
@@ -243,17 +252,29 @@ export async function markRefundSent(id: string): Promise<Result> {
   return data && data.length ? { ok: true, message: "Marked as refunded." } : { ok: false, message: "Only refunds waiting for the money can be marked sent." };
 }
 
+// Reject = the refund is called off (e.g. P2P issues). Nothing else happens: shares already
+// taken back stay taken and the order stays cancelled; the admin handles it from there.
 export async function rejectRefund(id: string, note: string): Promise<Result> {
-  const n = String(note || "").trim();
-  if (n.length < 3) return { ok: false, message: "Type the reason for rejecting. The vendor will see it." };
+  const n = String(note || "").trim() || "Refund cancelled because of P2P issues.";
   const admin: any = createAdminClient();
   const { data } = await admin
     .from("refund_requests")
     .update({ status: "rejected", admin_note: n, decided_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("status", "pending")
+    .in("status", ["pending", "sending"])
     .select("id");
-  return data && data.length ? { ok: true, message: "Rejected." } : { ok: false, message: "Only pending requests can be rejected." };
+  return data && data.length
+    ? { ok: true, message: "Rejected." }
+    : { ok: false, message: "Only Pending or Send-the-money requests can be rejected." };
+}
+
+export async function setRefundsPaused(on: boolean): Promise<Result> {
+  const admin: any = createAdminClient();
+  const { error } = await admin
+    .from("msp_settings")
+    .upsert({ key: "refunds_paused", value: on ? "on" : "off" }, { onConflict: "key" });
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, message: on ? "Refund requests are paused." : "Refund requests are open again." };
 }
 
 // END OF FILE

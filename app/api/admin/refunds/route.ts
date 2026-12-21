@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { markRefundSent, processRefund, rejectRefund, resumeRefund } from "@/lib/refunds";
+import { markRefundSent, processRefund, refundsPaused, rejectRefund, resumeRefund, setRefundsPaused } from "@/lib/refunds";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -29,7 +29,7 @@ export async function GET() {
     .order("created_at", { ascending: false })
     .limit(300);
   if (error) return NextResponse.json({ ok: false, message: error.message });
-  return NextResponse.json({ ok: true, rows: data || [] });
+  return NextResponse.json({ ok: true, rows: data || [], paused: await refundsPaused(admin) });
 }
 
 export async function POST(request: Request) {
@@ -40,6 +40,7 @@ export async function POST(request: Request) {
   } catch {
     body = {};
   }
+  if (body.action === "pause") return NextResponse.json(await setRefundsPaused(!!body.on));
   const id = String(body.id || "");
   if (!id) return NextResponse.json({ ok: false, message: "Missing request." });
   let r;

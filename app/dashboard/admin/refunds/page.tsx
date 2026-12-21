@@ -166,18 +166,20 @@ function Card(props: { r: any; onSaved: () => void }) {
           </button>
         </div>
       )}
-      {rejecting && r.status === "pending" && (
+      {rejecting && (r.status === "pending" || r.status === "sending") && (
         <div className="mt-3 space-y-2">
           <textarea
             rows={2}
             value={note}
             onChange={(e: any) => setNote(e.target.value)}
-            placeholder="Reason (the vendor will see it)"
+            placeholder="Reason (optional). Default: Refund cancelled because of P2P issues."
             className="w-full rounded-xl border-2 border-black/30 p-3 text-base text-black"
           />
           <button
             disabled={busy}
-            onClick={() => void act("reject", { note })}
+            onClick={() => {
+              if (window.confirm("Reject this refund? Nothing else changes: shares already taken back stay taken and the order stays cancelled.")) void act("reject", { note });
+            }}
             className="w-full rounded-xl bg-red-700 py-3 text-base font-extrabold text-white disabled:opacity-60"
           >
             Reject request
@@ -194,15 +196,24 @@ function Card(props: { r: any; onSaved: () => void }) {
         </button>
       )}
       {r.status === "sending" && (
-        <button
-          disabled={busy}
-          onClick={() => {
-            if (window.confirm("Have you sent " + amount + " to " + (r.payer_number || "the customer") + "?")) void act("sent");
-          }}
-          className="mt-4 w-full rounded-xl bg-blue-700 py-3 text-base font-extrabold text-white disabled:opacity-60"
-        >
-          Money sent
-        </button>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("Have you sent " + amount + " to " + (r.payer_number || "the customer") + "?")) void act("sent");
+            }}
+            className="rounded-xl bg-blue-700 py-3 text-base font-extrabold text-white disabled:opacity-60"
+          >
+            Money sent
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => setRejecting(!rejecting)}
+            className="rounded-xl border-2 border-red-700 bg-white py-3 text-base font-extrabold text-red-800"
+          >
+            Reject
+          </button>
+        </div>
       )}
       {msg && (
         <p className={"mt-3 rounded-xl p-3 text-base font-bold " + (msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>
@@ -218,13 +229,18 @@ export default function AdminRefundsPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("todo");
+  const [paused, setPaused] = useState(false);
+  const [pausing, setPausing] = useState(false);
 
   async function load() {
     try {
       const res = await fetch(API, { cache: "no-store" });
       const j: any = await res.json();
       if (!j.ok) setErr(String(j.message || "Could not load."));
-      else setRows(j.rows || []);
+      else {
+        setRows(j.rows || []);
+        setPaused(!!j.paused);
+      }
     } catch (e) {
       setErr("Could not load. Check your connection.");
     }
@@ -234,6 +250,25 @@ export default function AdminRefundsPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  async function togglePause() {
+    const next = !paused;
+    if (!window.confirm(next ? "Pause refunds? Vendors won't be able to request refunds until you turn it back on." : "Open refunds again for vendors?")) return;
+    setPausing(true);
+    try {
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "pause", on: next }),
+      });
+      const j: any = await res.json().catch(() => ({}));
+      if (j.ok) setPaused(next);
+      else setErr(String(j.message || "Could not change it."));
+    } catch (e) {
+      setErr("Network problem. Try again.");
+    }
+    setPausing(false);
+  }
 
   const todo = rows.filter((r: any) => ["pending", "refunding", "sending"].includes(r.status));
   const done = rows.filter((r: any) => r.status === "refunded");
@@ -258,6 +293,24 @@ export default function AdminRefundsPage() {
         Pending means Justice couldn&apos;t be confirmed at that moment: tap Refund to finish it. Finished requests show
         for 3 days.
       </p>
+
+      <div
+        className={
+          "mt-4 flex items-center justify-between gap-3 rounded-xl border-2 p-3 " +
+          (paused ? "border-red-700 bg-red-50" : "border-green-700 bg-green-50")
+        }
+      >
+        <p className={"text-base font-extrabold " + (paused ? "text-red-800" : "text-green-800")}>
+          {paused ? "Refunds are PAUSED. Vendors can't request refunds." : "Refunds are open for vendors."}
+        </p>
+        <button
+          disabled={pausing}
+          onClick={() => void togglePause()}
+          className={"shrink-0 rounded-full px-4 py-2 text-base font-extrabold text-white disabled:opacity-60 " + (paused ? "bg-green-700" : "bg-red-700")}
+        >
+          {paused ? "Open refunds" : "Pause refunds"}
+        </button>
+      </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2">
         {tabs.map((t: any) => (

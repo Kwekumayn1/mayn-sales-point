@@ -36,6 +36,7 @@ export default function QueuedActions(props: {
   refundNote: string | null;
   deliveredBefore?: boolean;
   refundPossible?: boolean;
+  refundsPaused?: boolean;
   onDone: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
@@ -44,7 +45,6 @@ export default function QueuedActions(props: {
   const [codeOk, setCodeOk] = useState(false);
   const [a, setA] = useState("");
   const [b, setB] = useState("");
-  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -138,7 +138,6 @@ export default function QueuedActions(props: {
 
   async function doRefund() {
     setMsg(null);
-    if (reason.trim().length < 3) return setMsg({ ok: false, text: "Type the reason for the refund. Your uplines will see it." });
     if (
       !window.confirm(
         "Refund this order?\n\nThe order is cancelled at once and the profit you and your uplines earned on it is taken back from your wallets now."
@@ -147,7 +146,7 @@ export default function QueuedActions(props: {
       return;
     setBusy(true);
     try {
-      const j = await post("/api/orders/refund", { order_number: props.orderNumber, code, reason });
+      const j = await post("/api/orders/refund", { order_number: props.orderNumber, code });
       setMsg({ ok: !!j.ok, text: String(j.message || "Something went wrong. Please try again.") });
       if (j.ok) props.onDone();
     } catch (e) {
@@ -172,13 +171,15 @@ export default function QueuedActions(props: {
           <button onClick={() => setMode("replace")} className={btn + " bg-amber-500"}>
             Replace number
           </button>
-          {props.refundPossible ? (
+          {props.refundPossible && !props.refundsPaused ? (
             <button onClick={() => setMode("refund")} className={btn + " bg-red-600"}>
               Request refund
             </button>
           ) : null}
         </div>
-        {!props.refundPossible ? (
+        {props.refundsPaused ? (
+          <p className="mt-2 text-xs font-semibold text-ink">Refunds are paused for now. You can replace the number instead.</p>
+        ) : !props.refundPossible ? (
           <p className="mt-2 text-xs font-semibold text-ink">
             Cash refund isn&apos;t available for this order. You can replace the number instead.
           </p>
@@ -230,13 +231,6 @@ export default function QueuedActions(props: {
             The admin then sends the order price to the number that paid (Buy for Customer orders go back to your
             purchase wallet at once).
           </p>
-          <textarea
-            rows={2}
-            value={reason}
-            onChange={(e: any) => setReason(e.target.value)}
-            placeholder="Reason, e.g. Customer can't wait any longer"
-            className={field}
-          />
           {message}
           <div className="flex gap-2">
             <button onClick={() => void doRefund()} disabled={busy} className={btn + " bg-red-600"}>
