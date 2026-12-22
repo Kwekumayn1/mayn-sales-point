@@ -123,7 +123,12 @@ export async function POST(request: Request) {
         { order_number: orderNumber, payer_number: payer, source: "moolre" },
         { onConflict: "order_number" }
       );
-    return NextResponse.json({ ok: true, number: payer, source: "moolre" });
+    const { data: fromUssd } = await admin
+      .from("ussd_orders")
+      .select("order_number")
+      .eq("order_number", orderNumber)
+      .maybeSingle();
+    return NextResponse.json({ ok: true, number: payer, source: fromUssd ? "ussd" : "moolre" });
   }
 
   // List: the payer numbers for a set of orders
@@ -146,19 +151,20 @@ export async function POST(request: Request) {
       };
     }
 
-    // USSD orders: the phone that dialed paid
-    const missing = wanted.filter((n) => !payers[n]);
-    if (missing.length > 0) {
-      const { data: ussd } = await admin
-        .from("ussd_orders")
-        .select("order_number, msisdn")
-        .in("order_number", missing);
-      for (const r of (ussd ?? []) as any[]) {
-        const m = String(r.msisdn || "");
-        if (m.indexOf("233") === 0 && m.length === 12) {
-          payers[String(r.order_number)] = { number: "0" + m.slice(3), source: "ussd" };
-        }
-      }
+    // USSD orders: always labelled USSD. Their payment also goes through Moolre, so a saved
+    // payer may say "moolre"; the channel is still USSD. The saved payer number wins (it is
+    // what the payment provider reported); otherwise the phone that dialed paid.
+    const { data: ussd } = await admin
+      .from("ussd_orders")
+      .select("order_number, msisdn")
+      .in("order_number", wanted);
+    for (const r of (ussd ?? []) as any[]) {
+      const key = String(r.order_number);
+      const m = String(r.msisdn || "");
+      const dialed = m.indexOf("233") === 0 && m.length === 12 ? "0" + m.slice(3) : "";
+      const saved = payers[key];
+      const number = saved && saved.number ? saved.number : dialed;
+      if (number) payers[key] = { number, source: "ussd" };
     }
 
     // Wallet purchases (Buy for Customer)
