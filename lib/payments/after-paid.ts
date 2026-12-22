@@ -78,9 +78,24 @@ export async function orderCode(admin: any, orderNumber: string): Promise<string
 }
 
 // Sends the "payment received" SMS once per order
+async function isAirtimeOrder(admin: any, orderId: string): Promise<boolean> {
+  try {
+    const [{ data: o }, { data: av }] = await Promise.all([
+      admin.from("orders").select("variant_id").eq("id", orderId).maybeSingle(),
+      admin.rpc("msp_airtime_variant"),
+    ]);
+    return !!o && !!o.variant_id && !!av && String(o.variant_id) === String(av);
+  } catch {
+    return false;
+  }
+}
+
 async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   const s = await getFeeSettings(admin);
   if (!s.paidSmsEnabled || !payer) return;
+
+  // Airtime: no customer SMS (no service charge covers it, and its code is never needed)
+  if (await isAirtimeOrder(admin, order.id)) return;
 
   const claim = await admin
     .from("paid_sms_log")
