@@ -77,8 +77,16 @@ function isTest() {
 function checkoutUrl() {
   return process.env.PAYSWITCH_CHECKOUT_URL || (isTest() ? "https://test.theteller.net/checkout/initiate" : "https://checkout.theteller.net/initiate");
 }
+// Direct mobile money prompt (PaySwitch "Mobile money -> Request a payment" docs, Dec 2026)
 function processUrl() {
-  return process.env.PAYSWITCH_PROCESS_URL || (isTest() ? "https://test.theteller.net/v1.1/transaction/process" : "https://prod.theteller.net/v1.1/transaction/process");
+  return process.env.PAYSWITCH_PROCESS_URL || (isTest() ? "https://test.theteller.net/api/transaction/process" : "https://gateway.theteller.net/api/transaction/process");
+}
+// Status of a direct prompt (same gateway as the prompt)
+function promptStatusUrl(id: string) {
+  const t =
+    process.env.PAYSWITCH_PROMPT_STATUS_URL ||
+    (isTest() ? "https://test.theteller.net/api/transaction/{id}/status" : "https://gateway.theteller.net/api/transaction/{id}/status");
+  return t.replace("{id}", id);
 }
 function statusUrl(id: string) {
   const t =
@@ -104,14 +112,17 @@ export function merchantIdShape(): string {
   );
 }
 
-function headers(): Record<string, string> {
+// The gateway (direct prompt) identifies the merchant by the API username + key only;
+// the older endpoints (checkout status) also take a Merchant-Id header.
+function headers(withMerchant = true): Record<string, string> {
   const token = Buffer.from(env("PAYSWITCH_API_USER") + ":" + env("PAYSWITCH_API_KEY")).toString("base64");
-  return {
+  const h: Record<string, string> = {
     "Content-Type": "application/json",
     "Cache-Control": "no-cache",
     Authorization: "Basic " + token,
-    "Merchant-Id": env("PAYSWITCH_MERCHANT_ID"),
   };
+  if (withMerchant) h["Merchant-Id"] = env("PAYSWITCH_MERCHANT_ID");
+  return h;
 }
 
 function siteUrl(): string {
@@ -134,13 +145,19 @@ export function rSwitchFor(local: string): string | null {
   return null;
 }
 
-async function call(url: string, method: "GET" | "POST", body?: any, ms = 15000): Promise<{ http: number; json: any; text: string } | null> {
+async function call(
+  url: string,
+  method: "GET" | "POST",
+  body?: any,
+  ms = 15000,
+  withMerchant = true
+): Promise<{ http: number; json: any; text: string } | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
     const res = await fetch(url, {
       method,
-      headers: headers(),
+      headers: headers(withMerchant),
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
@@ -311,16 +328,23 @@ export async function payswitchPrompt(p: { payer: string; amount: string; refere
   const rs = rSwitchFor(p.payer);
   if (!rs) return { kind: "error", message: "Network not supported for this number" };
   const id = await newTransaction(p.reference, "prompt", Number(p.amount), { payer: p.payer });
-  const r = await call(processUrl(), "POST", {
-    amount: tellerAmount(p.amount),
-    processing_code: "000200",
-    transaction_id: id,
-    desc: "Payment " + p.reference,
-    merchant_id: env("PAYSWITCH_MERCHANT_ID"),
-    subscriber_number: "233" + String(p.payer).slice(1),
-    "r-switch": rs,
-    callback_url: siteUrl() + "/api/payswitch/callback",
-  });
+  // Exactly the documented body: local number, GHS, no merchant_id (the login identifies us)
+  const r = await call(
+    processUrl(),
+    "POST",
+    {
+      transaction_id: id,
+      amount: tellerAmount(p.amount),
+      desc: "Payment " + p.reference,
+      processing_code: "000200",
+      "r-switch": rs,
+      subscriber_number: String(p.payer),
+      currency: "GHS",
+      callback_url: siteUrl() + "/api/payswitch/callback",
+    },
+    30000,
+    false
+  );
   console.log("PaySwitch prompt reply", {
     ref: p.reference,
     network: rs,
@@ -337,7 +361,8 @@ export async function payswitchPrompt(p: { payer: string; amount: string; refere
 
   if (!r) return { kind: "uncertain" };
   const code = r.json ? String(r.json.code || "") : "";
-  if (code === "000" || code === "111" || /sent|pending/i.test(String(r.json && r.json.status))) return { kind: "sent" };
+  // 101 = pending (prompt sent, waiting for the customer); 000 = already approved
+  if (code === "000" || code === "101" || code === "111" || /sent|pending/i.test(String(r.json && r.json.status))) return { kind: "sent" };
   await setTransactionStatus(id, "failed");
   return { kind: "error", message: (code ? code + " " : "") + String((r.json && r.json.reason) || "Request refused") };
 }
@@ -387,15 +412,22 @@ function cedis(v: any): string {
 export async function payswitchStatus(id: string): Promise<SwitchStatus> {
   // Paystack records live in the same table: ask Paystack for those
   if (isPaystackId(id)) return await paystackStatus(id);
-  const r = await call(statusUrl(id), "GET", undefined, 8000);
+  // Direct prompts live on the gateway; checkout-page payments on the older status address
+  const tx = await transactionById(id);
+  const isPrompt = !!tx && tx.kind === "prompt";
+  const r = isPrompt
+    ? await call(promptStatusUrl(id), "GET", undefined, 8000, false)
+    : await call(statusUrl(id), "GET", undefined, 8000);
+  if (isPrompt) console.log("PaySwitch prompt status", id, r ? r.http : "no answer", r ? String(r.text || "").slice(0, 300) : "");
   if (!r) return { ok: false, paid: false, final: false, code: "", status: "", reason: "", amount: "", payer: "", error: "Could not reach PaySwitch." };
   const j = r.json || {};
   const code = String(j.code || "");
   const status = String(j.status || "").toLowerCase();
   const paid = code === "000" || status === "approved" || status === "successful" || status === "success";
   // "Transaction not found" = customer has not finished paying yet: keep waiting
+  // 101 pending (customer hasn't approved yet), 100 declined (final)
   const pending =
-    code === "111" || code === "107" || /pending|processing/.test(status) || code === "" || /not\s*found/i.test(String(j.reason || "") + " " + status);
+    code === "101" || code === "111" || code === "107" || /pending|processing/.test(status) || code === "" || /not\s*found/i.test(String(j.reason || "") + " " + status);
   const d = String(j.subscriber_number || "").replace(/\D/g, "");
   const payer = d.indexOf("233") === 0 && d.length === 12 ? "0" + d.slice(3) : d.length === 10 && d.charAt(0) === "0" ? d : "";
   return {
