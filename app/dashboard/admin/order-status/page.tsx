@@ -76,6 +76,26 @@ export default function AdminOrderStatusPage() {
   const [copied, setCopied] = useState("");
   // Search goes to the server and covers ALL orders, not only the newest 400 loaded below
   const [found, setFound] = useState<any[] | null>(null);
+  // Resend the customer's private code SMS (to the payer only)
+  const [codeBusy, setCodeBusy] = useState("");
+  const [codeMsg, setCodeMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
+
+  async function resendCode(orderNumber: string, payerNumber: string) {
+    if (!window.confirm("Send the private code for " + orderNumber + " by SMS to " + payerNumber + " (the number that paid)?")) return;
+    setCodeBusy(orderNumber);
+    try {
+      const res = await fetch("/api/admin/order-code-sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order_number: orderNumber }),
+      });
+      const j: any = await res.json().catch(() => ({}));
+      setCodeMsg((m: any) => ({ ...m, [orderNumber]: { ok: !!j.ok, text: String(j.message || "Something went wrong.") } }));
+    } catch (e) {
+      setCodeMsg((m: any) => ({ ...m, [orderNumber]: { ok: false, text: "Network problem. Try again." } }));
+    }
+    setCodeBusy("");
+  }
   const [searching, setSearching] = useState(false);
 
   async function loadPayers(list: any[]) {
@@ -366,7 +386,19 @@ export default function AdminOrderStatusPage() {
                       >
                         {copied === on ? "Copied" : "Copy"}
                       </button>
+                      <button
+                        onClick={() => void resendCode(on, payerNumber)}
+                        disabled={codeBusy !== ""}
+                        className="rounded-pill bg-ink px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {codeBusy === on ? "Sending..." : "Resend code SMS"}
+                      </button>
                     </div>
+                    {codeMsg[on] && (
+                      <p className={"mt-1 text-xs font-semibold " + (codeMsg[on].ok ? "text-green-700" : "text-red-700")}>
+                        {codeMsg[on].text}
+                      </p>
+                    )}
                     {differs && (
                       <p className="mt-1 text-xs text-amber-800">
                         This is not the number receiving the data ({beneficiary}). Refund the payer.

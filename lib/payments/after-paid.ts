@@ -63,7 +63,7 @@ async function vendorPhoneOf(admin: any, orderId: string): Promise<string> {
 
 // The customer's private 6-digit code for this order (made once, kept by the server only).
 // The customer gives it to the vendor to replace the number on a queued order.
-async function orderCode(admin: any, orderNumber: string): Promise<string> {
+export async function orderCode(admin: any, orderNumber: string): Promise<string> {
   try {
     const fresh = String(randomInt(0, 1000000)).padStart(6, "0");
     await admin.from("order_codes").upsert(
