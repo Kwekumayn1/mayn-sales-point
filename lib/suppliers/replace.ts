@@ -17,7 +17,6 @@ import { syncOne } from "@/lib/suppliers/dispatch";
 import { ghanaLocal, networkOf as phoneNetwork } from "@/lib/phone";
 import { OPEN_REFUND, queuedLongEnough } from "@/lib/suppliers/queue-rules";
 
-const MAX_REPLACES = 3;
 const MAX_CODE_TRIES = 5;
 const STALE_MS = 2 * 60 * 1000; // a replace that stopped midway can be resumed after 2 minutes
 
@@ -96,14 +95,8 @@ export async function replaceQueuedNumber(p: {
   const oldPhone = normalizePhone(cf[key]) || String(cf[key] || "");
   if (oldPhone === newPhone) return { ok: false, message: "That is the same number. Enter a different MTN number." };
 
-  const { count } = await admin
-    .from("order_replacements")
-    .select("id", { count: "exact", head: true })
-    .eq("order_id", order.id)
-    .in("outcome", ["sent", "failed", "review"]);
-  if ((count || 0) >= MAX_REPLACES) {
-    return { ok: false, message: "This order was already replaced " + MAX_REPLACES + " times. Please contact the admin." };
-  }
+  // No limit on replacements: every time the order is queued again, the vendor can
+  // replace once more after its own 7-hour wait, as long as Justice still allows cancelling.
 
   const started = order.replace_started_at ? new Date(order.replace_started_at).getTime() : 0;
   const stale = order.supplier_status === "replacing" && Date.now() - started > STALE_MS;
