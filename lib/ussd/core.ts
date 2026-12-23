@@ -90,8 +90,9 @@ export async function lookupVendor(
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^A-Za-z0-9 &.'-]/g, "")
     // MTN's gateway rejects screens with certain words ("Data Service Not Whitelisted").
-    // "bundle" is one; drop it on USSD only (the name is unchanged everywhere else).
+    // Drop "data" and "bundle" on USSD only (the name is unchanged everywhere else).
     .replace(/\bbundles?\b/gi, "")
+    .replace(/\bdata\b/gi, "")
     .replace(/\bmtn\b/gi, "MTNn")
     .replace(/\s+/g, " ")
     .trim()
