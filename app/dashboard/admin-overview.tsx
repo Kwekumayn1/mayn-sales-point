@@ -35,7 +35,7 @@ export default async function AdminOverview() {
   // Manual top-ups older than 20 minutes expire before counting
   await db.rpc("msp_expire_topups");
 
-  const [today, month, topups, outs, review, unsent, vendors, newToday] = await Promise.all([
+  const [today, month, topups, outs, review, unsent, vendors, newToday, tv] = await Promise.all([
     sumOrders(db, dayStart),
     sumOrders(db, monthStart),
     db.from("topup_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
@@ -53,7 +53,11 @@ export default async function AdminOverview() {
       .select("id", { count: "exact", head: true })
       .not("role", "in", "(admin,super_admin)")
       .gte("created_at", dayStart),
+    db.rpc("manual_view_stats"),
   ]);
+  const tvRows: any[] = (tv && tv.data) || [];
+  const tvViews = tvRows.reduce((a, r) => a + Number(r.views || 0), 0);
+  const tvToday = tvRows.reduce((a, r) => a + Number(r.today || 0), 0);
 
   const outList: any[] = outs.data ?? [];
   const outTotal = outList.reduce((a, r) => a + Number(r.amount || 0), 0);
@@ -75,6 +79,7 @@ export default async function AdminOverview() {
     { label: "Supplier orders to check", value: String(num(review)), href: "/dashboard/admin/justice", hot: num(review) > 0 },
     { label: "Paid, not sent yet", value: String(num(unsent)), href: "/dashboard/admin/justice", hot: num(unsent) > 0 },
     { label: "Accounts", value: String(num(vendors)), href: "/dashboard/admin/accounts", hot: false, sub: "+" + num(newToday) + " today" },
+    { label: "MaynTV views", value: String(tvViews), href: "/dashboard/admin/manual", hot: false, sub: "+" + tvToday + " today" },
   ];
 
   return (

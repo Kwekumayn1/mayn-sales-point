@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Social, { EMPTY_STATS } from "./social";
 import type { Stats } from "./social";
@@ -120,6 +120,18 @@ export default function ManualPage() {
       setLoading(false);
     })();
   }, [supabase]);
+
+  // A view counts when a topic stays open for 5 seconds (once per visit to this page)
+  const counted = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!openId || counted.current.has(openId)) return;
+    const id = openId;
+    const t = setTimeout(() => {
+      counted.current.add(id);
+      void supabase.rpc("manual_view", { p_entry: id });
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [openId, supabase]);
 
   const q = search.trim().toLowerCase();
   const shown = q
