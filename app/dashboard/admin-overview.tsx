@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import CountUp from "./count-up";
+import { moolreSmsBalance } from "@/lib/sms/moolre-balance";
 
 const CED = "GH\u20B5";
 const PAID = ["paid", "processed", "delivered", "completed"];
+const SMS_LOW = 200; // the SMS credit card turns red below this
 const WAITING_OUT = ["requested", "under_review", "approved", "processing"];
 
 async function sumOrders(db: any, sinceIso: string): Promise<{ n: number; total: number }> {
@@ -35,7 +37,7 @@ export default async function AdminOverview() {
   // Manual top-ups older than 20 minutes expire before counting
   await db.rpc("msp_expire_topups");
 
-  const [today, month, topups, outs, review, unsent, vendors, newToday, tv] = await Promise.all([
+  const [today, month, topups, outs, review, unsent, vendors, newToday, tv, sms] = await Promise.all([
     sumOrders(db, dayStart),
     sumOrders(db, monthStart),
     db.from("topup_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
@@ -54,7 +56,9 @@ export default async function AdminOverview() {
       .not("role", "in", "(admin,super_admin)")
       .gte("created_at", dayStart),
     db.rpc("manual_view_stats"),
+    moolreSmsBalance(),
   ]);
+  const smsLow = sms.ok && (sms.balance as number) < SMS_LOW;
   const tvRows: any[] = (tv && tv.data) || [];
   const tvViews = tvRows.reduce((a, r) => a + Number(r.views || 0), 0);
   const tvToday = tvRows.reduce((a, r) => a + Number(r.today || 0), 0);
@@ -69,6 +73,13 @@ export default async function AdminOverview() {
   ];
 
   const attention = [
+    {
+      label: "Moolre SMS credit",
+      value: sms.ok ? Number(sms.balance).toLocaleString("en-GB") : "Not available",
+      href: "/dashboard/admin/sms-provider",
+      hot: smsLow || !sms.ok,
+      sub: !sms.ok ? sms.note : smsLow ? "Running low - top up on Moolre" : "Live from Moolre",
+    },
     { label: "Top-ups to confirm", value: String(num(topups)), href: "/dashboard/admin/wallets", hot: num(topups) > 0 },
     {
       label: "Withdrawals to pay",
