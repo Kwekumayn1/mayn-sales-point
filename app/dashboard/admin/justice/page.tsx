@@ -43,8 +43,30 @@ function chip(o: any) {
   if (s === "failed") return { text: "Failed", cls: "bg-red-100 text-red-800" };
   if (s === "review") return { text: "Needs your check", cls: "bg-red-100 text-red-800" };
   if (s === "replacing") return { text: "Vendor replacing number", cls: "bg-amber-100 text-amber-800" };
+  if (s === "refunding") return { text: "Refund in progress", cls: "bg-amber-100 text-amber-800" };
+  if (s === "cancelled") return { text: "Cancelled", cls: "bg-gray-100 text-gray-700" };
   return { text: s, cls: "bg-gray-100 text-gray-800" };
 }
+
+const CATS: [string, string][] = [
+  ["all", "All products"],
+  ["mtn", "MTN Data"],
+  ["instant", "Instant Data"],
+  ["airtime", "Airtime"],
+  ["ishare", "AT iShare"],
+  ["bigtime", "AT BigTime"],
+  ["other", "Other"],
+];
+const STATES: [string, string][] = [
+  ["all", "All"],
+  ["attention", "Needs attention"],
+  ["sent", "At supplier / queued"],
+  ["delivered", "Delivered"],
+  ["replacing", "Replacing / refunding"],
+  ["cancelled", "Cancelled"],
+];
+const SIZES = [30, 50, 100, 200, 400];
+const catName = (k: string) => (CATS.find((c) => c[0] === k) || ["", "Other"])[1];
 
 export default function JusticePage() {
   const [rows, setRows] = useState<any[]>([]);
@@ -55,11 +77,37 @@ export default function JusticePage() {
   const [alertsOn, setAlertsOn] = useState(false);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
+  const [cat, setCat] = useState("all");
+  const [state, setState] = useState("all");
+  const [size, setSize] = useState(30);
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("new");
+  const [total, setTotal] = useState(0);
+  const [cats, setCats] = useState<Record<string, number>>({});
+  const [states, setStates] = useState<Record<string, number>>({});
 
   async function loadRows() {
-    const r = await api({ action: "list" });
+    setLoading(true);
+    const r = await api({ action: "list", cat, state, size, page, sort });
+    if (r.error) setMsg("Error: " + r.error);
     setRows(r.rows || []);
+    setTotal(Number(r.total) || 0);
+    setCats(r.cats || {});
+    setStates(r.states || {});
     setLoading(false);
+  }
+
+  // Reload the list whenever a filter or the page changes
+  useEffect(() => {
+    void loadRows();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cat, state, size, page, sort]);
+
+  const pages = Math.max(1, Math.ceil(total / size));
+  const sumOf = (m: Record<string, number>) => Object.values(m).reduce((a: number, b: number) => a + Number(b || 0), 0);
+  function pick(set: (v: any) => void, v: any) {
+    set(v);
+    setPage(1);
   }
 
   async function loadBalance() {
@@ -72,7 +120,6 @@ export default function JusticePage() {
   }
 
   useEffect(() => {
-    void loadRows();
     void loadBalance();
     (async () => {
       const r = await api({ action: "setting_get" });
@@ -169,10 +216,65 @@ export default function JusticePage() {
 
       {msg && <p className="mt-3 break-words rounded-xl bg-paper p-3 text-sm text-ink">{msg}</p>}
 
-      {loading && <p className="mt-6 text-sm text-ink/60">Loading...</p>}
-      {!loading && rows.length === 0 && <p className="mt-6 text-sm text-ink/60">No supplier orders yet.</p>}
+      <div className="sticky top-[60px] z-10 -mx-4 mt-5 md:top-0 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur">
+        <div className="flex gap-2 overflow-x-auto whitespace-nowrap pb-1 md:flex-wrap">
+          {STATES.map(([k, label]) => {
+            const n = k === "all" ? sumOf(states) : Number(states[k] || 0);
+            const on = state === k;
+            const red = k === "attention" && n > 0;
+            return (
+              <button
+                key={k}
+                onClick={() => pick(setState, k)}
+                className={
+                  "shrink-0 rounded-pill border px-3 py-1.5 text-sm font-semibold " +
+                  (on ? "border-indigo bg-indigo text-white" : red ? "border-red-300 bg-red-50 text-red-700" : "border-line bg-white text-ink")
+                }
+              >
+                {label} ({n})
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-2 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1 text-sm md:flex-wrap">
+          <select className="rounded-xl border border-line bg-white px-2 py-1.5" value={cat} onChange={(e) => pick(setCat, e.target.value)}>
+            {CATS.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label} ({k === "all" ? sumOf(cats) : Number(cats[k] || 0)})
+              </option>
+            ))}
+          </select>
+          <select className="rounded-xl border border-line bg-white px-2 py-1.5" value={size} onChange={(e) => pick(setSize, Number(e.target.value))}>
+            {SIZES.map((n) => (
+              <option key={n} value={n}>
+                {n} per page
+              </option>
+            ))}
+          </select>
+          <select className="rounded-xl border border-line bg-white px-2 py-1.5" value={page} onChange={(e) => setPage(Number(e.target.value))}>
+            {Array.from({ length: pages }, (_, i) => (
+              <option key={i + 1} value={i + 1}>
+                {total === 0 ? "0" : i * size + 1 + "-" + Math.min(total, (i + 1) * size)} of {total}
+              </option>
+            ))}
+          </select>
+          <select className="rounded-xl border border-line bg-white px-2 py-1.5" value={sort} onChange={(e) => pick(setSort, e.target.value)}>
+            <option value="new">Newest first</option>
+            <option value="old">Oldest first</option>
+          </select>
+          <button className={btn} disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>
+            Prev
+          </button>
+          <button className={btn} disabled={page >= pages || loading} onClick={() => setPage(page + 1)}>
+            Next
+          </button>
+        </div>
+      </div>
 
-      <div className="mt-5 divide-y divide-line border-t border-line">
+      {loading && <p className="mt-6 text-sm text-ink/60">Loading...</p>}
+      {!loading && rows.length === 0 && <p className="mt-6 text-sm text-ink/60">No orders match these filters.</p>}
+
+      <div className="divide-y divide-line">
         {rows.map((o) => {
           const c = chip(o);
           return (
@@ -182,6 +284,9 @@ export default function JusticePage() {
                   <p className="font-semibold text-ink">
                     {o.order_number} <span className="font-normal text-ink/60">| {o.product_name} {o.variant_name}</span>
                   </p>
+                  <span className="mt-0.5 inline-block rounded-full bg-indigo/10 px-2 py-0.5 text-[11px] font-semibold text-indigo">
+                    {catName(o.cat)}
+                  </span>
                   <p className="text-xs text-ink/60">
                     {phoneOf(o)} | {new Date(o.created_at).toLocaleString("en-GB", { timeZone: "Africa/Accra" })}
                   </p>

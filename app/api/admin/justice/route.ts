@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { justiceBalance } from "@/lib/suppliers/justice";
 import { xpresBalance } from "@/lib/suppliers/xpres";
-import { dispatchOrder, sweepPaid, syncOne, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, sweepPaid, syncOne } from "@/lib/suppliers/dispatch";
 import { alertVendor, vendorAlertsOn, setVendorAlerts } from "@/lib/sms/order-alerts";
 
 export const maxDuration = 60;
@@ -36,22 +36,23 @@ export async function POST(request: Request) {
   const admin: any = createAdminClient();
 
   if (action === "list") {
-    const a = await admin
-      .from("orders")
-      .select(FIELDS)
-      .not("supplier_status", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(100);
-    const b = await admin
-      .from("orders")
-      .select(FIELDS)
-      .eq("status", "paid")
-      .is("supplier_status", null)
-      .or(SUPPLIER_PRODUCTS)
-      .order("created_at", { ascending: false })
-      .limit(100);
-    const rows = [...(b.data || []), ...(a.data || [])];
-    return NextResponse.json({ rows: rows });
+    // One page of supplier orders, filtered by product category and status
+    const size = [30, 50, 100, 200, 400].includes(Number(body.size)) ? Number(body.size) : 30;
+    const page = Math.max(1, Math.floor(Number(body.page) || 1));
+    const cat = ["all", "mtn", "instant", "airtime", "ishare", "bigtime", "other"].includes(body.cat) ? body.cat : "all";
+    const state = ["all", "attention", "sent", "delivered", "replacing", "cancelled", "other"].includes(body.state)
+      ? body.state
+      : "all";
+    const { data, error } = await admin.rpc("admin_supplier_orders", {
+      p_cat: cat,
+      p_state: state,
+      p_offset: (page - 1) * size,
+      p_limit: size,
+      p_sort: body.sort === "old" ? "old" : "new",
+    });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const d: any = data || {};
+    return NextResponse.json({ rows: d.rows || [], total: Number(d.total) || 0, cats: d.cats || {}, states: d.states || {} });
   }
 
   if (action === "balance") {
