@@ -5,6 +5,8 @@
 export type FeeSettings = {
   orderFee: number;
   walletOrderFee: number; // charged to the vendor's purchase wallet on Buy for Customer orders
+  payswitchPercent: number; // % of the price on customer MoMo payments, for PaySwitch's charge
+  ussdSubPercent: number; // % of the price on customer MoMo payments, for the USSD subscription
   sessionMomoPercent: number;
   paidSmsEnabled: boolean;
   paidSmsTemplate: string;
@@ -13,6 +15,8 @@ export type FeeSettings = {
 const NONE: FeeSettings = {
   orderFee: 0,
   walletOrderFee: 0,
+  payswitchPercent: 0,
+  ussdSubPercent: 0,
   sessionMomoPercent: 0,
   paidSmsEnabled: false,
   paidSmsTemplate: "",
@@ -35,6 +39,8 @@ export async function getFeeSettings(admin: any): Promise<FeeSettings> {
     const value: FeeSettings = {
       orderFee: Math.max(0, round2(Number(data.order_fee))),
       walletOrderFee: Math.max(0, round2(Number(data.wallet_order_fee) || 0)),
+      payswitchPercent: pct(data.payswitch_fee_percent),
+      ussdSubPercent: pct(data.ussd_sub_fee_percent),
       sessionMomoPercent: Math.max(0, Number(data.ussd_session_momo_percent) || 0),
       paidSmsEnabled: data.paid_sms_enabled === true,
       paidSmsTemplate: typeof data.paid_sms_template === "string" ? data.paid_sms_template.trim() : "",
@@ -44,6 +50,22 @@ export async function getFeeSettings(admin: any): Promise<FeeSettings> {
   } catch {
     return NONE;
   }
+}
+
+// A percentage setting, kept between 0 and 10
+function pct(v: any): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(10, Math.max(0, n)) : 0;
+}
+
+// The percentage part of the customer service charge (PaySwitch + USSD subscription)
+export function percentCharge(price: number, s: FeeSettings): number {
+  return round2((Number(price) * (s.payswitchPercent + s.ussdSubPercent)) / 100);
+}
+
+// Full service charge on a customer MoMo data order: flat fee + percentage of the price
+export function customerOrderFee(price: number, s: FeeSettings): number {
+  return round2(s.orderFee + percentCharge(price, s));
 }
 
 // The fee on a MoMo purchase of USSD sessions

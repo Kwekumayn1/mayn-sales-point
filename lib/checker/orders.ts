@@ -3,6 +3,7 @@
 // Prices and profits are set by the admin per service, the same for every
 // vendor. No parent/sub-vendor sharing applies here.
 import { sendSms } from "@/lib/sms/provider";
+import { getFeeSettings, percentCharge, round2 } from "@/lib/payments/fees";
 import {
   cpCreateVoucher,
   cpCreateResult,
@@ -126,6 +127,11 @@ export async function createCheckerOrder(admin: any, inp: CreateInput): Promise<
     return { ok: false, error: "Too many requests from this number. Please try again later." };
   }
 
+  // Service charge (PaySwitch % + USSD subscription %) added to what the customer pays.
+  // Not shown on the menus; CheckerPort's MoMo prompt shows the total.
+  const fee = percentCharge(s.price, await getFeeSettings(admin));
+  const charge = round2(s.price + fee);
+
   const reference = newReference();
   const ins = await admin
     .from("checker_orders")
@@ -137,6 +143,7 @@ export async function createCheckerOrder(admin: any, inp: CreateInput): Promise<
       channel: inp.channel,
       price: s.price,
       vendor_profit: s.vendor_profit,
+      fee,
       phone,
       index_number: indexNumber || null,
       exam_year: year || null,
@@ -152,11 +159,11 @@ export async function createCheckerOrder(admin: any, inp: CreateInput): Promise<
 
   const r: CpReply =
     s.kind === "voucher"
-      ? await cpCreateVoucher({ platform: s.cp_name, phone, price: s.price, reference })
+      ? await cpCreateVoucher({ platform: s.cp_name, phone, price: charge, reference })
       : await cpCreateResult({
           type: s.cp_name,
           phone,
-          price: s.price,
+          price: charge,
           reference,
           indexNumber,
           year: year || undefined,

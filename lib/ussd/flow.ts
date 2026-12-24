@@ -11,7 +11,7 @@ import {
 } from "@/lib/ussd/core";
 import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
 import { requestMoolrePrompt, channelForNumber } from "@/lib/payments/moolre-prompt";
-import { getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { customerOrderFee, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
 import {
   MTN_CHANNEL,
   WAIT_TEXT,
@@ -469,7 +469,7 @@ export async function advance(
     if (n === 1) {
       const phone = localPhone(msisdn);
       if (!phone) return invalid("Could not read your number.");
-      const fee = (await getFeeSettings(admin)).orderFee;
+      const fee = customerOrderFee(Number(data.item && data.item.price), await getFeeSettings(admin));
       return confirmStep(show, data, phone, fee);
     }
     if (n === 2) return show("other", OTHER_TEXT, data);
@@ -482,7 +482,7 @@ export async function advance(
     // A wrong number keeps the customer on this screen to type it again.
     const phone = ghanaLocal(input);
     if (!phone) return invalid("Wrong number: " + phoneProblem(input));
-    const fee = (await getFeeSettings(admin)).orderFee;
+    const fee = customerOrderFee(Number(data.item && data.item.price), await getFeeSettings(admin));
     return confirmStep(show, data, phone, fee);
   }
 

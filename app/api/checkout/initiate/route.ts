@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
-import { getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { customerOrderFee, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
 import { isPhoneField, ghanaLocal, phoneProblem } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     // Service fee on top of the price. If it cannot be saved, it is not charged.
     const admin: any = createAdminClient();
-    let fee = (await getFeeSettings(admin)).orderFee;
+    let fee = customerOrderFee(price, await getFeeSettings(admin));
     if (fee > 0 && !(await recordOrderFee(admin, orderNumber, fee))) fee = 0;
     const amount: number = round2(price + fee);
 
