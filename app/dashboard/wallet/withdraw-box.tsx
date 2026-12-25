@@ -1,6 +1,8 @@
+
 "use client";
 
 import { useState } from "react";
+import MtnOnlyNote from "../mtn-only-note";
 import { createClient } from "@/lib/supabase/client";
 
 const MOMO_NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
@@ -64,6 +66,9 @@ export default function WithdrawBox(props: { withdrawals: any[]; onChange: () =>
       <p className="mt-1 text-sm text-ink/60">
         Available: <b className="text-leaf">{CEDI} {avail.toFixed(2)}</b>. The money is held until the admin pays it.
       </p>
+      <div className="mt-3">
+        <MtnOnlyNote />
+      </div>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <div>
           <label className="text-sm font-extrabold text-ink">Amount</label>

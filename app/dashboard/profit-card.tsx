@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import CountUp from "./count-up";
+import MtnOnlyNote from "./mtn-only-note";
 
 const MOMO_NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
 const money = (n: number) => "GHS " + Number(n).toFixed(2);
@@ -150,6 +151,7 @@ export default function ProfitCard(props: {
           {message && <p className="mb-3 text-sm font-semibold text-leaf">{message}</p>}
           {open && (
             <form onSubmit={submit} className="space-y-3">
+              <MtnOnlyNote />
               <h2 className="font-display text-lg text-indigo">Withdraw profit</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>

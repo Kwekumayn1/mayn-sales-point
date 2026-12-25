@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import LeaderEarnings from "./leader-earnings";
 import RateCard from "./rate-card";
+import MtnOnlyNote from "../mtn-only-note";
 
 const CED = "GH₵";
 const NETWORKS = ["MTN Mobile Money", "Telecel Cash", "AirtelTigo Money"];
@@ -166,6 +167,9 @@ export default function TeamPage() {
             </div>
           </div>
           <form onSubmit={withdraw} className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <MtnOnlyNote />
+            </div>
             <label className="text-xs text-ink/60">
               Amount (GHS)
               <input
