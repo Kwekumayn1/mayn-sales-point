@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import PriceMode from "./price-mode";
 
 type PriceableItem = {
   key: string;
@@ -29,8 +30,8 @@ export default function VendorProductsPage() {
     void load();
   }, []);
 
-  async function load() {
-    setLoading(true);
+  async function load(quiet = false) {
+    if (!quiet) setLoading(true);
     const supabase: any = createClient();
     const {
       data: { user },
@@ -242,6 +243,13 @@ export default function VendorProductsPage() {
         Set your own selling price for each item. You cannot go below your buying price shown under
         each item. If you joined through someone's referral link, your buying price is their price.
       </p>
+
+      <PriceMode
+        onChanged={async () => {
+          setErrors({});
+          await load(true);
+        }}
+      />
 
       {items.length === 0 && (
         <p className="mt-8 text-sm text-ink/60">No products available yet.</p>

@@ -8,6 +8,7 @@ export default function AffiliatesPage() {
   const [myVendorCode, setMyVendorCode] = useState("");
   const [origin, setOrigin] = useState("");
   const [subVendors, setSubVendors] = useState<any[]>([]);
+  const [onCustomer, setOnCustomer] = useState(false);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -39,6 +40,9 @@ export default function AffiliatesPage() {
       .order("created_at", { ascending: false });
     setSubVendors(subs ?? []);
 
+    const { data: pm } = await (supabase as any).rpc("my_price_mode");
+    setOnCustomer(!!pm && pm.show && pm.mode === "customer");
+
     setLoading(false);
   }
 
@@ -62,6 +66,17 @@ export default function AffiliatesPage() {
         your own price and earn their own profit, while you keep earning
         yours on every sale they make.
       </p>
+
+      {onCustomer && (
+        <div className="mt-6 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+          You are on customer prices. Affiliates buy at your prices, so switch to affiliate prices before you share this
+          link.{" "}
+          <a href="/dashboard/products" className="underline">
+            Open My Prices
+          </a>
+          . If someone joins first, your MTN prices go back to affiliate prices automatically.
+        </div>
+      )}
 
       <div className="mt-6 border border-line bg-white p-5">
         <p className="text-xs text-ink/50">Your referral link</p>
