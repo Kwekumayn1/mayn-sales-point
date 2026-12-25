@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { autoSendOn, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+import { autoSendOn, syncOne, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
 import { isRetryableFailure, sendPaidBatch } from "@/lib/suppliers/send-batch";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,19 @@ async function run(request: Request) {
   if (!token || given.length < 20 || given !== token) {
     return NextResponse.json({ error: "Not allowed." }, { status: 401 });
   }
+
+  // Muviin orders that failed without a reason saved: ask Muviin once for the reason (read-only)
+  const since = new Date(Date.now() - 3 * 86400000).toISOString();
+  const { data: noReason } = await admin
+    .from("orders")
+    .select("id, supplier, supplier_order_id, product_name")
+    .eq("supplier", "muviin")
+    .eq("supplier_status", "failed")
+    .eq("supplier_message", "FAILED")
+    .not("supplier_order_id", "is", null)
+    .gte("created_at", since)
+    .limit(5);
+  for (const o of noReason || []) await syncOne(o);
 
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });
 

@@ -146,6 +146,7 @@ export async function muviinBalance(): Promise<{ ok: true; balance: number } | {
 // "rejected" (Muviin clearly refused: NOT placed), "unknown" (cannot tell: never auto-retry)
 export async function muviinBuyData(p: { bundleId: number; phone: string; extRef: string }) {
   const r = await call({ func: "BuyData", bundleId: Number(p.bundleId), phone: p.phone, extRef: p.extRef }, 20000);
+  console.log("muviin BuyData", p.extRef, r.kind, r.kind === "ok" ? JSON.stringify(r.data).slice(0, 300) : (r as any).message);
   if (r.kind === "ok") {
     const st = String((r.data && r.data.dataStatus) || "pending");
     return { outcome: "sent" as const, id: p.extRef, status: st.toUpperCase() };
@@ -156,10 +157,22 @@ export async function muviinBuyData(p: { bundleId: number; phone: string; extRef
   return { outcome: "unknown" as const, message: "Muviin: " + r.message };
 }
 
-export async function muviinGetStatus(extRef: string): Promise<{ ok: true; status: string } | { ok: false; message: string }> {
+// Muviin's explanation for a status, whatever the field is called
+function reasonOf(d: any): string {
+  if (!d || typeof d !== "object") return "";
+  const v = pick(d, ["reason", "message", "statusMessage", "status_message", "remark", "remarks", "description", "responseMessage", "comment", "note", "error"]);
+  const t = typeof v === "object" ? JSON.stringify(v) : String(v ?? "");
+  return t && t !== "null" ? t.slice(0, 200) : "";
+}
+
+export async function muviinGetStatus(
+  extRef: string
+): Promise<{ ok: true; status: string; reason: string } | { ok: false; message: string }> {
   const r = await call({ func: "GetDataStatus", extRef }, 10000);
   if (r.kind !== "ok") return { ok: false, message: r.message };
-  return { ok: true, status: String((r.data && r.data.status) || "pending").toUpperCase() };
+  const st = String((r.data && (r.data.status || r.data.dataStatus)) || "pending").toUpperCase();
+  if (mapMuviinStatus(st) !== "completed") console.log("muviin GetDataStatus", extRef, JSON.stringify(r.data ?? null).slice(0, 500));
+  return { ok: true, status: st, reason: reasonOf(r.data) };
 }
 
 // Airtime: any amount GHS 1-500. network is "mtn", "telecel" or "at".
@@ -185,11 +198,15 @@ export async function muviinBuyAirtime(p: { phone: string; amount: number; netwo
   return { outcome: "unknown" as const, message: "Muviin: " + r.message };
 }
 
-export async function muviinGetAirtimeStatus(extRef: string): Promise<{ ok: true; status: string } | { ok: false; message: string }> {
+export async function muviinGetAirtimeStatus(
+  extRef: string
+): Promise<{ ok: true; status: string; reason: string } | { ok: false; message: string }> {
   const r = await call({ func: "GetAirtimeStatus", extRef }, 10000);
   if (r.kind !== "ok") return { ok: false, message: r.message };
   const d = r.data || {};
-  return { ok: true, status: String(d.airtimeStatus || d.status || "pending").toUpperCase() };
+  const st = String(d.airtimeStatus || d.status || "pending").toUpperCase();
+  if (mapMuviinStatus(st) !== "completed") console.log("muviin GetAirtimeStatus", extRef, JSON.stringify(r.data ?? null).slice(0, 500));
+  return { ok: true, status: st, reason: reasonOf(d) };
 }
 
 export function mapMuviinStatus(s: any): "completed" | "failed" | "pending" {

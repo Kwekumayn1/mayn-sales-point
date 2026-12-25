@@ -262,9 +262,10 @@ export async function syncOne(order: any) {
       .not("supplier_status", "in", "(replacing,refunding)");
     if (before && before.status !== "delivered") await alertVendor(order.id, "delivered");
   } else if (mapped === "failed") {
+    const why = supplier === "muviin" ? (got.reason ? " - " + got.reason : " (no reason given by Muviin)") : "";
     await admin
       .from("orders")
-      .update({ supplier_status: "failed", supplier_message: got.status, status: "paid" })
+      .update({ supplier_status: "failed", supplier_message: got.status + why, status: "paid" })
       .eq("id", order.id)
       .eq("supplier_order_id", order.supplier_order_id)
       .not("supplier_status", "in", "(replacing,refunding)");
