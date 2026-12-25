@@ -74,7 +74,7 @@ export default function AffiliatesPage() {
           <a href="/dashboard/products" className="underline">
             Open My Prices
           </a>
-          . If someone joins first, your MTN prices go back to affiliate prices automatically.
+          . If someone joins first, your data prices go back to affiliate prices automatically.
         </div>
       )}
 

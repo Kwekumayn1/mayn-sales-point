@@ -8,10 +8,10 @@ type Info = {
   mode?: "none" | "affiliate" | "customer";
   auto_back?: boolean;
   affiliates?: number;
-  list?: { name: string; customer: number }[];
+  list?: { product: string; name: string; customer: number }[];
 };
 
-// Level 1 vendors choose a ready-made set of MTN prices: affiliate or customer.
+// Level 1 vendors choose a ready-made set of data prices (MTN, AT iShare, AT BigTime, Telecel): affiliate or customer.
 // All the rules (who may switch, never below cost) are enforced in the database.
 export default function PriceMode({ onChanged }: { onChanged: () => Promise<void> }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -59,8 +59,10 @@ export default function PriceMode({ onChanged }: { onChanged: () => Promise<void
 
   return (
     <section className="mt-6 rounded-2xl border border-line bg-white p-4">
-      <h2 className="font-display text-lg text-indigo">Quick price setup (MTN Data)</h2>
-      <p className="mt-1 text-sm text-ink/70">Set all your MTN prices in one tap. You can still edit each one after.</p>
+      <h2 className="font-display text-lg text-indigo">Quick price setup</h2>
+      <p className="mt-1 text-sm text-ink/70">
+        Set all your MTN, AT iShare, AT BigTime and Telecel data prices in one tap. You can still edit each one after.
+      </p>
 
       {locked ? (
         <p className="mt-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
@@ -93,21 +95,29 @@ export default function PriceMode({ onChanged }: { onChanged: () => Promise<void
                 {ask === "customer" ? "Switch to customer prices?" : "Switch to affiliate prices?"}
               </p>
               <p className="mt-1 text-sm text-ink/80">
-                This replaces all your current MTN Data prices, including any you typed yourself. Other products do not change.
+                This replaces all your current MTN, AT iShare, AT BigTime and Telecel data prices, including any you typed yourself.
+                Other products do not change.
               </p>
               {ask === "customer" && (
                 <>
                   <p className="mt-2 text-sm text-ink/80">
                     If someone joins with your invite link later, your prices go back to affiliate prices automatically.
                   </p>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-center text-sm sm:grid-cols-5">
-                    {(info.list || []).map((r) => (
-                      <div key={r.name} className="rounded-xl bg-paper p-2">
-                        <p className="text-ink/60">{r.name}</p>
-                        <p className="font-bold text-ink">{Number(r.customer).toFixed(2)}</p>
+                  {Array.from(new Set((info.list || []).map((r) => r.product))).map((product) => (
+                    <div key={product} className="mt-3">
+                      <p className="text-sm font-bold text-ink">{product}</p>
+                      <div className="mt-1 grid grid-cols-3 gap-2 text-center text-sm sm:grid-cols-5">
+                        {(info.list || [])
+                          .filter((r) => r.product === product)
+                          .map((r) => (
+                            <div key={r.name} className="rounded-xl bg-paper p-2">
+                              <p className="text-ink/60">{r.name}</p>
+                              <p className="font-bold text-ink">{Number(r.customer).toFixed(2)}</p>
+                            </div>
+                          ))}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  ))}
                 </>
               )}
               <div className="mt-3 flex gap-2">
@@ -133,7 +143,7 @@ export default function PriceMode({ onChanged }: { onChanged: () => Promise<void
 
       {info.auto_back && (
         <p className="mt-3 text-sm font-semibold text-ink/80">
-          An affiliate joined under you, so your MTN prices went back to affiliate prices.
+          An affiliate joined under you, so your data prices went back to affiliate prices.
         </p>
       )}
       {msg && <p className="mt-3 text-sm font-semibold text-leaf">{msg}</p>}
