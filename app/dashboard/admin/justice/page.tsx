@@ -140,6 +140,29 @@ export default function JusticePage() {
     return r;
   }
 
+  async function sendPaid() {
+    if (!window.confirm("Send all paid orders now, and re-send orders that failed only because of low supplier balance?")) return;
+    setBusy("Send paid orders");
+    setMsg("");
+    const r = await api({ action: "sweep" });
+    setBusy("");
+    if (r.error) {
+      setMsg("Error: " + r.error);
+    } else {
+      const lines = [
+        "Sent: " + (r.sent || 0) + " | Re-sent after low balance: " + (r.retried || 0),
+        (r.lowBalance || []).length
+          ? "Low balance at " + r.lowBalance.join(", ") + ": top up, then tap again. Those orders are waiting."
+          : "",
+        r.left ? r.left + " order(s) still waiting: tap again." : "",
+        r.stuck ? r.stuck + " order(s) had stopped half-way and now need your check." : "",
+        (r.check || []).length ? "Skipped for you to check:\n- " + r.check.join("\n- ") : "",
+      ].filter(Boolean);
+      setMsg(lines.join("\n"));
+    }
+    await loadRows();
+  }
+
   async function toggleAuto() {
     const next = !autoOn;
     if (next && !window.confirm("Turn ON auto-send? Paid MTN orders will go to Justice and ATishare orders to XpresPortal automatically.")) return;
@@ -202,7 +225,7 @@ export default function JusticePage() {
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <button className={btnMain} disabled={!!busy} onClick={() => run("Send paid orders", { action: "sweep" })}>
+        <button className={btnMain} disabled={!!busy} onClick={sendPaid}>
           {busy === "Send paid orders" ? "Sending..." : "Send paid orders now"}
         </button>
         <button className={btnMain} disabled={!!busy} onClick={() => run("Refresh statuses", { action: "refresh" })}>
@@ -210,11 +233,12 @@ export default function JusticePage() {
         </button>
       </div>
       <p className="mt-2 text-xs text-ink/50">
-        "Send paid orders now" sends only if auto-send is ON. Use the Send now button on a single order to send it
-        even when auto-send is off.
+        "Send paid orders now" sends every paid order not sent yet, and re-sends failed orders that were refused only
+        because a supplier balance was low. Wrong numbers, unavailable packages and unclear answers are skipped for you
+        to check. Each order is locked while sending, so none can go out twice.
       </p>
 
-      {msg && <p className="mt-3 break-words rounded-xl bg-paper p-3 text-sm text-ink">{msg}</p>}
+      {msg && <p className="mt-3 whitespace-pre-line break-words rounded-xl bg-paper p-3 text-sm text-ink">{msg}</p>}
 
       <div className="sticky top-[60px] z-10 -mx-4 mt-5 md:top-0 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur">
         <div className="flex gap-2 overflow-x-auto whitespace-nowrap pb-1 md:flex-wrap">

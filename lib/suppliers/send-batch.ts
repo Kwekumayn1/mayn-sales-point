@@ -1,0 +1,140 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { dispatchOrder, supplierFor, supplierLabel, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+
+// A supplier refused because OUR account there had no money (not the customer's fault).
+// Only these failures are re-sent in bulk; wrong numbers, unavailable packages and
+// unclear answers stay for the admin to check.
+const BALANCE_RE =
+  /insufficient|not enough (balance|fund|credit|money)|low (balance|wallet|fund)|wallet balance|balance (is )?(too )?low|top ?up your|available:\s*-?[\d.]/i;
+export function isBalanceFailure(msg: any): boolean {
+  return BALANCE_RE.test(String(msg || ""));
+}
+
+const STUCK_MS = 10 * 60 * 1000;
+
+// "Send paid orders now" on the admin Supplier orders page:
+//  1. Orders stuck half-way in "sending" for 10+ minutes go to "Needs your check" (never re-sent blindly).
+//  2. Paid orders not sent yet are sent, oldest first.
+//  3. Failed orders that the supplier refused ONLY for low balance (never accepted, still paid,
+//     no open refund) are re-sent.
+//  If a supplier says its balance is low again, the rest of that supplier's orders wait for the next run.
+//  Every send claims the order first, so nothing can go out twice.
+export async function sendPaidBatch(opts?: { timeMs?: number; max?: number }) {
+  const admin: any = createAdminClient();
+  const started = Date.now();
+  const timeMs = (opts && opts.timeMs) || 45000;
+  const max = (opts && opts.max) || 40;
+  const out = { sent: 0, retried: 0, failed: 0, review: 0, skipped: 0, stuck: 0, left: 0, check: [] as string[], lowBalance: [] as string[] };
+
+  // 1. Half-sent orders
+  const cutoff = new Date(Date.now() - STUCK_MS).toISOString();
+  const { data: stuck } = await admin
+    .from("orders")
+    .select("id, order_number, supplier, supplier_claimed_at, created_at")
+    .eq("supplier_status", "sending")
+    .limit(50);
+  for (const o of stuck || []) {
+    const t = o.supplier_claimed_at || o.created_at;
+    if (t && t > cutoff) continue;
+    const { data: moved } = await admin
+      .from("orders")
+      .update({
+        supplier_status: "review",
+        supplier_message: "Sending stopped half-way. Check " + supplierLabel(o.supplier) + " before sending again.",
+      })
+      .eq("id", o.id)
+      .eq("supplier_status", "sending")
+      .select("id");
+    if (moved && moved.length) {
+      out.stuck++;
+      out.check.push(o.order_number + ": stopped half-way, check " + supplierLabel(o.supplier));
+    }
+  }
+
+  // 2 + 3. What to send, oldest first
+  const { data: unsent } = await admin
+    .from("orders")
+    .select("id, order_number, product_name, created_at")
+    .eq("status", "paid")
+    .is("supplier_status", null)
+    .or(SUPPLIER_PRODUCTS)
+    .order("created_at", { ascending: true })
+    .limit(200);
+  const { data: failedRows } = await admin
+    .from("orders")
+    .select("id, order_number, product_name, supplier_message, created_at")
+    .eq("status", "paid")
+    .eq("supplier_status", "failed")
+    .is("supplier_order_id", null)
+    .order("created_at", { ascending: true })
+    .limit(200);
+  const retryable = (failedRows || []).filter((o: any) => isBalanceFailure(o.supplier_message));
+  const queue = [
+    ...(unsent || []).map((o: any) => ({ ...o, retry: false })),
+    ...retryable.map((o: any) => ({ ...o, retry: true })),
+  ].sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
+
+  const outOfFunds = new Set<string>();
+  let done = 0;
+  for (const o of queue) {
+    const sup = supplierFor(o.product_name);
+    if (done >= max || Date.now() - started > timeMs || (sup && outOfFunds.has(sup))) {
+      out.left++;
+      continue;
+    }
+    done++;
+
+    if (o.retry) {
+      // Never re-send an order that has an open refund
+      const { data: openRefund } = await admin
+        .from("refund_requests")
+        .select("id")
+        .eq("order_id", o.id)
+        .in("status", ["pending", "sending"])
+        .limit(1);
+      if (openRefund && openRefund.length) {
+        out.skipped++;
+        out.check.push(o.order_number + ": has an open refund");
+        continue;
+      }
+      // Put it back to "paid, not sent" only if nothing changed since we looked
+      const { data: back } = await admin
+        .from("orders")
+        .update({ supplier_status: null, supplier_message: null })
+        .eq("id", o.id)
+        .eq("status", "paid")
+        .eq("supplier_status", "failed")
+        .is("supplier_order_id", null)
+        .select("id");
+      if (!back || back.length === 0) {
+        out.skipped++;
+        continue;
+      }
+    }
+
+    const r: any = await dispatchOrder(o.id, { force: true, retry: o.retry });
+    if (r.result === "sent") {
+      if (o.retry) out.retried++;
+      else out.sent++;
+    } else if (r.result === "failed") {
+      out.failed++;
+      if (isBalanceFailure(r.note)) {
+        if (sup) outOfFunds.add(sup);
+        if (out.lowBalance.indexOf(supplierLabel(sup)) < 0) out.lowBalance.push(supplierLabel(sup));
+      } else {
+        out.check.push(o.order_number + ": " + r.note);
+      }
+    } else if (r.result === "review") {
+      out.review++;
+      out.check.push(o.order_number + ": " + r.note);
+    } else {
+      out.skipped++;
+      if (r.note && r.note !== "Already handled." && r.note !== "Already being sent.") {
+        out.check.push(o.order_number + ": " + r.note);
+      }
+    }
+  }
+  return out;
+}
+
+// END OF FILE

@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { justiceBalance } from "@/lib/suppliers/justice";
 import { xpresBalance } from "@/lib/suppliers/xpres";
-import { dispatchOrder, sweepPaid, syncOne } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, syncOne } from "@/lib/suppliers/dispatch";
+import { sendPaidBatch } from "@/lib/suppliers/send-batch";
 import { alertVendor, vendorAlertsOn, setVendorAlerts } from "@/lib/sms/order-alerts";
 
 export const maxDuration = 60;
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
   }
 
   if (action === "sweep") {
-    const r = await sweepPaid(10);
+    const r = await sendPaidBatch({ timeMs: 45000, max: 40 });
     return NextResponse.json(r);
   }
 

@@ -103,7 +103,7 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   }
 
   const plan: any = planFor(order);
-  if (!plan.ok) return { result: "skipped", note: plan.note };
+  if (!plan.ok) return await noteSkip(admin, order.id, plan.note);
 
   // Instant Data: find the Muviin bundle linked to this package
   let bundleId = 0;
@@ -113,7 +113,7 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   const airtimeNetwork = String(cf["Network"] || "").toLowerCase();
   if (airtime) {
     if (!(airtimeAmount >= 1) || ["mtn", "telecel", "at"].indexOf(airtimeNetwork) < 0) {
-      return { result: "skipped", note: "This airtime order has no amount or network." };
+      return await noteSkip(admin, order.id, "This airtime order has no amount or network.");
     }
   } else if (plan.supplier === "muviin") {
     const { data: link } = await admin
@@ -122,13 +122,13 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
       .eq("variant_id", order.variant_id)
       .maybeSingle();
     bundleId = link ? Number(link.bundle_id) : 0;
-    if (!bundleId) return { result: "skipped", note: "This Instant Data package is not linked to a Muviin bundle yet." };
+    if (!bundleId) return await noteSkip(admin, order.id, "This Instant Data package is not linked to a Muviin bundle yet.");
   }
 
   // Claim the order. If someone else already did, stop.
   const { data: claimed } = await admin
     .from("orders")
-    .update({ supplier_status: "sending", supplier: plan.supplier })
+    .update({ supplier_status: "sending", supplier: plan.supplier, supplier_claimed_at: new Date().toISOString() })
     .eq("id", order.id)
     .is("supplier_status", null)
     .select("id");
@@ -188,26 +188,10 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   return { result: "review", note: name + ": " + placed.message };
 }
 
-// Dispatch every paid MTN / AT BigTime / ATishare order that has not been sent yet.
-export async function sweepPaid(limit: number) {
-  const admin: any = createAdminClient();
-  const { data } = await admin
-    .from("orders")
-    .select("id")
-    .eq("status", "paid")
-    .is("supplier_status", null)
-    .or(SUPPLIER_PRODUCTS)
-    .order("created_at", { ascending: true })
-    .limit(limit);
-  const out = { sent: 0, failed: 0, review: 0, skipped: 0 };
-  for (const row of data || []) {
-    const r: any = await dispatchOrder(row.id);
-    if (r.result === "sent") out.sent++;
-    else if (r.result === "failed") out.failed++;
-    else if (r.result === "review") out.review++;
-    else out.skipped++;
-  }
-  return out;
+// Saves why an order was not sent, without changing its status, so the admin can check it
+async function noteSkip(admin: any, id: string, note: string) {
+  await admin.from("orders").update({ supplier_message: "Not sent: " + note }).eq("id", id).is("supplier_status", null);
+  return { result: "skipped", note };
 }
 
 // Ask the supplier for the latest status of one sent order and update ours.
