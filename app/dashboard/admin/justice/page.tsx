@@ -141,7 +141,7 @@ export default function JusticePage() {
   }
 
   async function sendPaid() {
-    if (!window.confirm("Send all paid orders now, and re-send orders that failed only because of low supplier balance?")) return;
+    if (!window.confirm("Send waiting paid orders now?")) return;
     setBusy("Send paid orders");
     setMsg("");
     const r = await api({ action: "sweep" });
@@ -152,7 +152,10 @@ export default function JusticePage() {
       const lines = [
         "Sent: " + (r.sent || 0) + " | Re-sent after low balance: " + (r.retried || 0),
         (r.lowBalance || []).length
-          ? "Low balance at " + r.lowBalance.join(", ") + ": top up, then tap again. Those orders are waiting."
+          ? "Low balance at " + r.lowBalance.join(", ") + ": top up; orders then go out within 5 minutes."
+          : "",
+        (r.unreachable || []).length
+          ? r.unreachable.join(", ") + " unreachable: orders go out by themselves when it is back."
           : "",
         r.left ? r.left + " order(s) still waiting: tap again." : "",
         r.stuck ? r.stuck + " order(s) had stopped half-way and now need your check." : "",
@@ -233,9 +236,9 @@ export default function JusticePage() {
         </button>
       </div>
       <p className="mt-2 text-xs text-ink/50">
-        "Send paid orders now" sends every paid order not sent yet, and re-sends failed orders that were refused only
-        because a supplier balance was low. Wrong numbers, unavailable packages and unclear answers are skipped for you
-        to check. Each order is locked while sending, so none can go out twice.
+        Sends paid orders not sent yet, and re-sends ones that failed for low supplier balance or Justice being
+        unreachable. With auto-send ON it also runs every 5 minutes. Wrong numbers and unclear answers are skipped for
+        you to check. Each order is locked, so none goes out twice.
       </p>
 
       {msg && <p className="mt-3 whitespace-pre-line break-words rounded-xl bg-paper p-3 text-sm text-ink">{msg}</p>}

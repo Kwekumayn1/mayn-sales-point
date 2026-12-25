@@ -1,5 +1,8 @@
 const BASE = "https://backend.justicedatashop.com";
 
+// Errors that mean the connection was never opened, so nothing reached Justice
+const NO_CONNECT = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
+
 async function call(method: "GET" | "POST" | "PUT", path: string, body?: any): Promise<any> {
   const key = process.env.JUSTICE_API_KEY || "";
   if (!key) {
@@ -24,8 +27,13 @@ async function call(method: "GET" | "POST" | "PUT", path: string, body?: any): P
     }
     return { kind: "http", httpStatus: res.status, json: json, text: text };
   } catch (e: any) {
-    const msg = e && e.name === "AbortError" ? "Justice took too long to answer." : "Could not reach Justice.";
-    return { kind: "network", message: msg };
+    if (e && e.name === "AbortError") return { kind: "network", message: "Justice took too long to answer." };
+    // The connection was never made (server down, DNS, refused): Justice never got the request.
+    const code = String((e && e.cause && (e.cause.code || e.cause.errno)) || (e && e.code) || "");
+    if (NO_CONNECT.includes(code)) {
+      return { kind: "unreachable", message: "Justice unreachable (could not connect, " + code + "). Not sent." };
+    }
+    return { kind: "network", message: "Could not reach Justice." };
   } finally {
     clearTimeout(timer);
   }
@@ -86,6 +94,7 @@ export async function justicePlaceOrder(p: { phone: string; size: number; networ
   const r = await call("POST", "/api/order", body);
 
   if (r.kind === "nokey") return { outcome: "rejected", message: r.message };
+  if (r.kind === "unreachable") return { outcome: "rejected", message: r.message };
   if (r.kind === "network") return { outcome: "unknown", message: r.message };
 
   const j = r.json;
@@ -118,7 +127,7 @@ export async function justiceGetOrder(id: string) {
 export async function justiceCancelOrder(id: string) {
   const r = await call("PUT", "/api/order/" + encodeURIComponent(id) + "/cancel");
   if (r.kind === "nokey") return { outcome: "refused", message: r.message };
-  if (r.kind === "network") return { outcome: "unknown", message: r.message };
+  if (r.kind === "network" || r.kind === "unreachable") return { outcome: "unknown", message: r.message };
   const j = r.json;
   const st = String((j && j.payload && j.payload.status) || "").toUpperCase();
   if (j && j.status === true && st === "CANCELLED") {

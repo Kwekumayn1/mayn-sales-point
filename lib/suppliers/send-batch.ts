@@ -10,6 +10,16 @@ export function isBalanceFailure(msg: any): boolean {
   return BALANCE_RE.test(String(msg || ""));
 }
 
+// The supplier could not be reached at all (connection never opened), so it never got the order
+export function isUnreachableFailure(msg: any): boolean {
+  return /unreachable \(could not connect/i.test(String(msg || ""));
+}
+
+// Failures that are safe to send again: low supplier balance, or supplier unreachable
+export function isRetryableFailure(msg: any): boolean {
+  return isBalanceFailure(msg) || isUnreachableFailure(msg);
+}
+
 const STUCK_MS = 10 * 60 * 1000;
 
 // "Send paid orders now" on the admin Supplier orders page:
@@ -24,7 +34,7 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number }) {
   const started = Date.now();
   const timeMs = (opts && opts.timeMs) || 45000;
   const max = (opts && opts.max) || 40;
-  const out = { sent: 0, retried: 0, failed: 0, review: 0, skipped: 0, stuck: 0, left: 0, check: [] as string[], lowBalance: [] as string[] };
+  const out = { sent: 0, retried: 0, failed: 0, review: 0, skipped: 0, stuck: 0, left: 0, check: [] as string[], lowBalance: [] as string[], unreachable: [] as string[] };
 
   // 1. Half-sent orders
   const cutoff = new Date(Date.now() - STUCK_MS).toISOString();
@@ -68,7 +78,7 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number }) {
     .is("supplier_order_id", null)
     .order("created_at", { ascending: true })
     .limit(200);
-  const retryable = (failedRows || []).filter((o: any) => isBalanceFailure(o.supplier_message));
+  const retryable = (failedRows || []).filter((o: any) => isRetryableFailure(o.supplier_message));
   const queue = [
     ...(unsent || []).map((o: any) => ({ ...o, retry: false })),
     ...retryable.map((o: any) => ({ ...o, retry: true })),
@@ -121,6 +131,9 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number }) {
       if (isBalanceFailure(r.note)) {
         if (sup) outOfFunds.add(sup);
         if (out.lowBalance.indexOf(supplierLabel(sup)) < 0) out.lowBalance.push(supplierLabel(sup));
+      } else if (isUnreachableFailure(r.note)) {
+        if (sup) outOfFunds.add(sup);
+        if (out.unreachable.indexOf(supplierLabel(sup)) < 0) out.unreachable.push(supplierLabel(sup));
       } else {
         out.check.push(o.order_number + ": " + r.note);
       }
