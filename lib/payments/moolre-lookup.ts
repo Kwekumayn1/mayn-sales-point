@@ -4,10 +4,11 @@
 // from any of them wins. It never changes an order by itself.
 import { transactionsFor, payswitchStatus, setTransactionStatus } from "@/lib/payments/payswitch";
 import { isPaystackId } from "@/lib/payments/paystack";
+import { isYebeckId } from "@/lib/payments/yebeck";
 
 const SUCCESS_WORDS = ["success", "successful", "1", "paid"];
 
-const providerOf = (id: string) => (isPaystackId(id) ? "Paystack" : "PaySwitch");
+const providerOf = (id: string) => (isPaystackId(id) ? "Paystack" : isYebeckId(id) ? "Yebeck" : "PaySwitch");
 
 async function lookupPayswitch(txs: any[]) {
   let last: any = null;

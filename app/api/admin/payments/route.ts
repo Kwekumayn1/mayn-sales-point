@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { payswitchReady, payswitchStatus, forgetProviderCache, activeProvider, providerKey } from "@/lib/payments/payswitch";
 import { checkTransaction } from "@/lib/payments/payswitch-confirm";
 import { paystackReady, paystackMode, paystackKeyTest } from "@/lib/payments/paystack";
+import { yebeckReady, yebeckMode, yebeckWebhookReady, yebeckKeyTest } from "@/lib/payments/yebeck";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,6 +29,8 @@ function setup() {
     site: !!process.env.SITE_URL,
     paystackKey: paystackReady(),
     paystackMode: paystackMode(),
+    yebeckMode: yebeckMode(),
+    yebeckWebhook: yebeckWebhookReady(),
   };
 }
 
@@ -55,6 +58,7 @@ export async function POST(request: Request) {
       ussd: await activeProvider("ussd"),
       ready: payswitchReady(),
       paystackReady: paystackReady(),
+      yebeckReady: yebeckReady() && !!process.env.SITE_URL,
       setup: setup(),
       recent: recent || [],
     });
@@ -66,7 +70,13 @@ export async function POST(request: Request) {
     const rows: { key: string; value: string }[] = [];
     for (const ch of ["web", "ussd"] as const) {
       if (body[ch] === undefined) continue;
-      const want = body[ch] === "payswitch" ? "payswitch" : body[ch] === "paystack" ? "paystack" : "moolre";
+      const want = body[ch] === "payswitch" ? "payswitch" : body[ch] === "paystack" ? "paystack" : body[ch] === "yebeck" ? "yebeck" : "moolre";
+      if (want === "yebeck" && !(yebeckReady() && process.env.SITE_URL)) {
+        return NextResponse.json(
+          { error: "Yebeck needs a LIVE key (ybk_live_...) in YEBECK_SECRET_KEY on Vercel, then redeploy. A test key never takes real money, so it cannot be switched on." },
+          { status: 400 }
+        );
+      }
       if (want === "paystack" && !paystackReady()) {
         return NextResponse.json({ error: "Add PAYSTACK_SECRET_KEY (or PAYSTACK_LIVE_SECRET_KEY) in Vercel first, then redeploy." }, { status: 400 });
       }
@@ -109,7 +119,10 @@ export async function POST(request: Request) {
     return NextResponse.json(await paystackKeyTest());
   }
 
-  // Re-check PaySwitch and Paystack payments of the last 2 days that are not settled yet
+  // Is the Yebeck key accepted? (reads your balance, changes nothing)
+  if (action === "test_yebeck") return NextResponse.json(await yebeckKeyTest());
+
+  // Re-check PaySwitch, Paystack and Yebeck payments of the last 2 days that are not settled yet
   if (action === "sweep") {
     const since = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
     const { data: rows } = await admin

@@ -7,7 +7,7 @@
 // provider, only this file (and its env vars) needs to change — the
 // rest of the app just calls initiateMoolrePayment/verifyMoolrePayment.
 
-import { activeProvider, payswitchCheckout, paystackCheckout, transactionsFor, payswitchStatus } from "@/lib/payments/payswitch";
+import { activeProvider, payswitchCheckout, paystackCheckout, yebeckCheckout, transactionsFor, payswitchStatus } from "@/lib/payments/payswitch";
 
 type InitiateParams = {
   reference: string;
@@ -89,6 +89,9 @@ export async function initiateMoolrePayment(params: InitiateParams) {
       amount: params.amount,
       redirect: params.redirect,
     });
+  }
+  if (webProvider === "yebeck") {
+    return await yebeckCheckout({ reference: params.reference, amount: params.amount, redirect: params.redirect });
   }
   if (webProvider === "payswitch") {
     return await payswitchCheckout({

@@ -3,7 +3,7 @@
 // happen after Moolre says the number was verified, and always use the
 // same order reference, so a customer cannot be charged twice.
 
-import { activeProvider, payswitchPrompt, paystackPrompt, paystackOtpFor } from "@/lib/payments/payswitch";
+import { activeProvider, payswitchPrompt, paystackPrompt, yebeckPrompt, paystackOtpFor } from "@/lib/payments/payswitch";
 
 export type PromptResult =
   | { kind: "sent" }
@@ -134,6 +134,9 @@ export async function requestMoolrePrompt(params: {
     const ussdProvider = await activeProvider("ussd");
     if (ussdProvider === "payswitch") {
       return await payswitchPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
+    }
+    if (ussdProvider === "yebeck") {
+      return await yebeckPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });
     }
     if (ussdProvider === "paystack") {
       return await paystackPrompt({ payer: params.payer, amount: params.amount, reference: params.externalref });

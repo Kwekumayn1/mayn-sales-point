@@ -17,9 +17,12 @@ import {
   paystackSubmitOtp,
   paystackStatus,
 } from "@/lib/payments/paystack";
+import { yebeckReady, isYebeckId, newYebeckId, yebeckNetworkFor } from "@/lib/payments/yebeck";
+import { yebeckSend, yebeckStatusFor } from "@/lib/payments/yebeck-pay";
 
 // Paystack payments use the same records (payswitch_tx) with IDs like "PSK-123456789012".
-export type Provider = "moolre" | "payswitch" | "paystack";
+// Yebeck payments too, with IDs like "YBK-123456789012".
+export type Provider = "moolre" | "payswitch" | "paystack" | "yebeck";
 
 // ---------------------------------------------------------------
 // Which provider takes NEW payments (admin switch, cached 20 seconds)
@@ -52,6 +55,7 @@ export async function activeProvider(channel: Channel = "web"): Promise<Provider
     const v = own ? own.value : old ? old.value : "moolre";
     if (v === "payswitch" && payswitchReady()) p = "payswitch";
     if (v === "paystack" && paystackReady()) p = "paystack";
+    if (v === "yebeck" && yebeckReady()) p = "yebeck";
   } catch {
     p = "moolre";
   }
@@ -208,10 +212,10 @@ export async function transactionsFor(reference: string): Promise<any[]> {
     const admin: any = createAdminClient();
     const { data } = await admin
       .from("payswitch_tx")
-      .select("transaction_id, reference, kind, amount, redirect, status, created_at")
+      .select("transaction_id, reference, kind, amount, payer, redirect, status, created_at")
       .eq("reference", reference)
       .order("created_at", { ascending: false })
-      .limit(3);
+      .limit(5);
     return data || [];
   } catch {
     return [];
@@ -219,7 +223,7 @@ export async function transactionsFor(reference: string): Promise<any[]> {
 }
 
 export async function transactionById(id: string): Promise<any | null> {
-  const m = String(id || "").match(/(PSK-)?[0-9]{12}/);
+  const m = String(id || "").match(/(PSK-|YBK-)?[0-9]{12}/);
   if (!m) return null;
   const admin: any = createAdminClient();
   const { data } = await admin.from("payswitch_tx").select("*").eq("transaction_id", m[0]).maybeSingle();
@@ -278,6 +282,14 @@ export async function paystackCheckout(p: { reference: string; email: string; am
   return { authorizationUrl: r.url };
 }
 
+// Yebeck has no payment page of its own, so the customer goes to ours
+export async function yebeckCheckout(p: { reference: string; amount: string; redirect: string }) {
+  const site = siteUrl();
+  if (!site) throw new Error("SITE_URL is not set in Vercel.");
+  const id = await newTransaction(p.reference, "page", Number(p.amount), { redirect: p.redirect }, newYebeckId);
+  return { authorizationUrl: site + "/pay/yebeck?t=" + id };
+}
+
 // ---------------------------------------------------------------
 // 2) Direct MoMo prompt (USSD). No OTP step on PaySwitch or Paystack.
 // ---------------------------------------------------------------
@@ -295,6 +307,16 @@ export async function paystackPrompt(p: { payer: string; amount: string; referen
   void startWatching(id);
   if (r.kind === "error") await setTransactionStatus(id, "failed");
   return r;
+}
+
+export async function yebeckPrompt(p: { payer: string; amount: string; reference: string }): Promise<SwitchPrompt> {
+  const network = yebeckNetworkFor(p.payer);
+  if (!network) return { kind: "error", message: "Network not supported for this number" };
+  const id = await newTransaction(p.reference, "prompt", Number(p.amount), { payer: p.payer, status: "pending" }, newYebeckId);
+  const r = await yebeckSend({ transaction_id: id, amount: p.amount, reference: p.reference }, p.payer, network);
+  if (r.kind === "error") return r;
+  void startWatching(id);
+  return r.kind === "sent" ? { kind: "sent" } : r;
 }
 
 // The customer typed a code for an order. If that order is waiting for a
@@ -412,6 +434,7 @@ function cedis(v: any): string {
 export async function payswitchStatus(id: string): Promise<SwitchStatus> {
   // Paystack records live in the same table: ask Paystack for those
   if (isPaystackId(id)) return await paystackStatus(id);
+  if (isYebeckId(id)) return await yebeckStatusFor(await transactionById(id));
   // Direct prompts live on the gateway; checkout-page payments on the older status address
   const tx = await transactionById(id);
   const isPrompt = !!tx && tx.kind === "prompt";

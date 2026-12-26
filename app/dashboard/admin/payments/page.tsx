@@ -41,10 +41,10 @@ export default function PaymentProviderPage() {
     void load();
   }, []);
 
-  type P = "moolre" | "payswitch" | "paystack";
-  const label = (p: P) => (p === "payswitch" ? "PaySwitch" : p === "paystack" ? "Paystack" : "Moolre");
-  const asP = (v: any): P => (v === "payswitch" ? "payswitch" : v === "paystack" ? "paystack" : "moolre");
-  const canUse = (p: P) => (p === "payswitch" ? !!info.ready : p === "paystack" ? !!info.paystackReady : true);
+  type P = "moolre" | "payswitch" | "paystack" | "yebeck";
+  const label = (p: P) => (p === "payswitch" ? "PaySwitch" : p === "paystack" ? "Paystack" : p === "yebeck" ? "Yebeck" : "Moolre");
+  const asP = (v: any): P => (v === "payswitch" ? "payswitch" : v === "paystack" ? "paystack" : v === "yebeck" ? "yebeck" : "moolre");
+  const canUse = (p: P) => (p === "payswitch" ? !!info.ready : p === "paystack" ? !!info.paystackReady : p === "yebeck" ? !!info.yebeckReady : true);
 
   // Change one or both channels. Payments already started finish where they started.
   async function choose(web: P, ussd: P) {
@@ -76,12 +76,19 @@ export default function PaymentProviderPage() {
     setMsg(r.error ? "Error: " + r.error : (r.ok ? "\u2713 " : "\u2717 ") + r.text);
   }
 
+  async function testYebeck() {
+    setBusy("test_yebeck");
+    const r = await api({ action: "test_yebeck" });
+    setBusy("");
+    setMsg(r.error ? "Error: " + r.error : (r.ok ? "\u2713 " : "\u2717 ") + r.text);
+  }
+
   async function sweep() {
     setBusy("sweep");
     const r = await api({ action: "sweep" });
     setBusy("");
     if (r.error) setMsg("Error: " + r.error);
-    else setMsg("Checked " + r.checked + " PaySwitch/Paystack payment(s)." + (r.results && r.results.length ? "\n" + r.results.join("\n") : ""));
+    else setMsg("Checked " + r.checked + " payment(s)." + (r.results && r.results.length ? "\n" + r.results.join("\n") : ""));
     await load();
   }
 
@@ -92,6 +99,9 @@ export default function PaymentProviderPage() {
     { web: "moolre", ussd: "moolre", text: "Moolre for all" },
     { web: "payswitch", ussd: "payswitch", text: "PaySwitch for all" },
     { web: "paystack", ussd: "paystack", text: "Paystack for all" },
+    { web: "yebeck", ussd: "yebeck", text: "Yebeck for all" },
+    { web: "yebeck", ussd: "payswitch", text: "Yebeck website + PaySwitch USSD" },
+    { web: "payswitch", ussd: "yebeck", text: "PaySwitch website + Yebeck USSD" },
     { web: "payswitch", ussd: "moolre", text: "PaySwitch website + Moolre USSD" },
     { web: "paystack", ussd: "moolre", text: "Paystack website + Moolre USSD" },
     { web: "payswitch", ussd: "paystack", text: "PaySwitch website + Paystack USSD" },
@@ -123,8 +133,8 @@ export default function PaymentProviderPage() {
                 <div key={ch} className="rounded-2xl border border-line bg-white p-4">
                   <p className="text-base font-black text-ink">{title}</p>
                   <p className="text-xs text-ink/55">{sub}</p>
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    {(["moolre", "payswitch", "paystack"] as const).map((pv) => {
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(["moolre", "payswitch", "paystack", "yebeck"] as const).map((pv) => {
                       const on = now === pv;
                       return (
                         <button
@@ -186,7 +196,7 @@ export default function PaymentProviderPage() {
                 {busy === "test" ? "Testing..." : "Test PaySwitch keys"}
               </button>
               <button className={btn + " bg-white ring-1 ring-line"} disabled={!!busy} onClick={sweep}>
-                {busy === "sweep" ? "Checking..." : "Re-check pending PaySwitch payments"}
+                {busy === "sweep" ? "Checking..." : "Re-check pending payments"}
               </button>
             </div>
           </div>
@@ -213,10 +223,31 @@ export default function PaymentProviderPage() {
             </div>
           </div>
 
+          <div className="mt-5 rounded-2xl border border-line bg-white p-4">
+            <p className="text-sm font-bold text-ink">Yebeck setup in Vercel</p>
+            <ul className="mt-2 space-y-1">
+              <Tick ok={s.yebeckMode === "live"} label="YEBECK_SECRET_KEY (live key, starts with ybk_live_)" />
+              <Tick ok={!!s.yebeckWebhook} label="YEBECK_WEBHOOK_SECRET" />
+              <Tick ok={!!s.site} label="SITE_URL" />
+            </ul>
+            <p className="mt-2 text-xs text-ink/60">
+              Mode: {s.yebeckMode === "live" ? "LIVE" : s.yebeckMode === "test" ? "TEST key (cannot be switched on for customers)" : "-"}
+            </p>
+            <p className="mt-2 break-all text-xs text-ink/60">
+              Webhook URL to paste in Yebeck (Settings &gt; Webhook endpoint):{" "}
+              <span className="font-bold text-ink">{origin}/api/yebeck/webhook</span>
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className={btn + " bg-white ring-1 ring-line"} disabled={!!busy || !s.yebeckMode} onClick={testYebeck}>
+                {busy === "test_yebeck" ? "Testing..." : "Test Yebeck key"}
+              </button>
+            </div>
+          </div>
+
           {msg && <p className="mt-4 whitespace-pre-wrap rounded-xl bg-paper px-3 py-2 text-sm font-semibold text-ink">{msg}</p>}
 
           <div className="mt-5 rounded-2xl border border-line bg-white p-4">
-            <p className="text-sm font-bold text-ink">Latest PaySwitch and Paystack payments</p>
+            <p className="text-sm font-bold text-ink">Latest PaySwitch, Paystack and Yebeck payments</p>
             {info.recent.length === 0 && <p className="mt-2 text-sm text-ink/50">None yet.</p>}
             <ul className="mt-2 divide-y divide-line">
               {info.recent.map((r: any) => (
@@ -232,7 +263,7 @@ export default function PaymentProviderPage() {
                     </span>
                   </div>
                   <div className="text-xs text-ink/60">
-                    {String(r.transaction_id).indexOf("PSK-") === 0 ? "Paystack" : "PaySwitch"} | GHS {Number(r.amount).toFixed(2)} |{" "}
+                    {String(r.transaction_id).indexOf("PSK-") === 0 ? "Paystack" : String(r.transaction_id).indexOf("YBK-") === 0 ? "Yebeck" : "PaySwitch"} | GHS {Number(r.amount).toFixed(2)} |{" "}
                     {r.kind === "prompt" ? "USSD prompt" : "Payment page"}
                     {r.payer ? " | " + r.payer : ""} | {new Date(r.created_at).toLocaleString("en-GB", { timeZone: "Africa/Accra" })}
                   </div>
