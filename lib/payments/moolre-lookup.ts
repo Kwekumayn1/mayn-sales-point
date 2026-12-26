@@ -151,7 +151,11 @@ export function judge(look: any, unitPrice: any) {
   const diff = Math.abs(Number(look.amount) - Number(unitPrice));
   // Some PaySwitch answers give the amount in pesewas
   const diffPesewas = Math.abs(Number(look.amount) / 100 - Number(unitPrice));
-  if (!(diff < 0.01) && !(who === "PaySwitch" && diffPesewas < 0.01)) {
+  // Yebeck adds its own 0.3% (up to GHS 25) to what the customer pays, so its record may
+  // show our amount or our amount plus that charge. Less than our amount is never accepted.
+  const over = Number(look.amount) - Number(unitPrice);
+  const yebeckOk = who === "Yebeck" && over > -0.005 && over <= Math.min(25, Number(unitPrice) * 0.003) + 0.011;
+  if (!(diff < 0.01) && !yebeckOk && !(who === "PaySwitch" && diffPesewas < 0.01)) {
     return {
       code: "paid_mismatch",
       text: who + " shows a successful payment of " + look.amount + ", but the order price is " + Number(unitPrice).toFixed(2) + ".",
