@@ -206,6 +206,13 @@ async function placeOrder(
     return await paystackPromptNow(admin, data, pending, sessionId);
   }
 
+  // Yebeck takes several seconds to answer, longer than the network keeps a USSD
+  // screen waiting. So the screen closes first and the prompt follows on its own.
+  if (channel === MTN_CHANNEL && (await activeProvider("ussd")) === "yebeck") {
+    schedulePrompt(admin, { orderNumber, amount: total, payer, channel, sessionId, delayMs: 2000 });
+    return { message: mtnApproveText(amount), end: true, state: "done", data };
+  }
+
   // MTN: request now; the customer approves in *170# > My Approvals
   if (channel === MTN_CHANNEL) {
     return await mtnPromptNow(admin, data, pending, sessionId);

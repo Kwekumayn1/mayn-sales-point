@@ -175,6 +175,7 @@ export async function yebeckStatus(ref: string) {
   if (!r) return { ...none, error: "Could not reach Yebeck." };
   const rec = yebeckRecord(r.json);
   const status = String(rec.status || "").toLowerCase();
+  console.log("Yebeck status reply", { ref, http: r.http, status, message: messageOf(r), reason: String(rec.failure_reason || rec.reason || "").slice(0, 120) });
   if (r.http < 200 || r.http >= 300 || !r.json || r.json.success === false || !status) {
     return { ...none, code: String(r.http), error: "Yebeck: " + messageOf(r) };
   }

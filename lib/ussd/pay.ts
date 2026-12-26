@@ -139,11 +139,12 @@ export type PromptJob = {
   channel: string;
   sessionId: string;
   otpcode?: string;
+  delayMs?: number; // wait before asking (default PROMPT_DELAY_MS)
 };
 
 export function schedulePrompt(admin: any, job: PromptJob) {
   const work = (async () => {
-    await sleep(PROMPT_DELAY_MS);
+    await sleep(job.delayMs ?? PROMPT_DELAY_MS);
     const r = await requestMoolrePrompt({
       channel: job.channel,
       payer: job.payer,
