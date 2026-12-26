@@ -102,7 +102,7 @@ export default function PushButton() {
     }
   }
 
-  if (mode === "hidden" || pathname.startsWith("/dashboard/admin")) return null;
+  if (mode === "hidden" || pathname.startsWith("/dashboard/admin") || pathname.startsWith("/pay/")) return null;
 
   return (
     <div className="fixed bottom-4 left-4 z-30 flex max-w-[85vw] items-center gap-2 rounded-full bg-indigo py-2 pl-4 pr-2 text-sm text-white shadow-lg">

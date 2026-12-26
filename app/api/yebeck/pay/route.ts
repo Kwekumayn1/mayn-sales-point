@@ -103,7 +103,10 @@ export async function POST(request: Request) {
   if (r.kind === "error") {
     return view("failed", {
       id: use.transaction_id,
-      error: "The prompt could not be sent. Check the number and network, then try again.",
+      // Account or key trouble on our side is not the customer's number
+      error: /verif|unauthori|forbidden|api key|not set/i.test(r.message)
+        ? "This payment method is not available right now. Please try again later."
+        : "The prompt could not be sent. Check the number and network, then try again.",
     });
   }
   return view("waiting", { id: use.transaction_id });
