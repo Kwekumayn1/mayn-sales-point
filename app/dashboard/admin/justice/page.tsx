@@ -26,11 +26,18 @@ function phoneOf(o: any) {
   return "";
 }
 
-// Which supplier an order goes to: ATishare -> XpresPortal, MTN -> Justice
+// Muviin accepted this order, so it already took the money for it
+function muviinCharged(o: any): boolean {
+  return o.supplier === "muviin" && !!o.supplier_order_id;
+}
+
+// Which supplier an order goes to: Instant Data and airtime -> Muviin, ATishare -> XpresPortal, MTN -> Justice
 function supplierOf(o: any): string {
+  if (o.supplier === "muviin") return "Muviin";
   if (o.supplier === "xpres") return "XpresPortal";
   if (o.supplier === "justice") return "Justice";
   const p = String(o.product_name || "");
+  if (/instant data|^\s*airtime/i.test(p)) return "Muviin";
   if (!/big\s*time/i.test(p) && (/ishare|airtel/i.test(p) || /^\s*at\b/i.test(p))) return "XpresPortal";
   return "Justice";
 }
@@ -325,6 +332,12 @@ export default function JusticePage() {
                   {supplierOf(o)}: {o.supplier_message}
                 </p>
               )}
+              {o.supplier_status === "failed" && muviinCharged(o) && (
+                <p className="mt-1 text-xs font-semibold text-amber-800">
+                  Muviin accepted this order, then failed it. It cannot be sent again, because that would charge you twice. Ask
+                  Muviin to return the money.
+                </p>
+              )}
               <div className="mt-2 flex flex-wrap gap-2">
                 {!o.supplier_status && (
                   <button className={btn} disabled={!!busy} onClick={() => run("Send now", { action: "send_one", id: o.id })}>
@@ -336,7 +349,7 @@ export default function JusticePage() {
                     Check now
                   </button>
                 )}
-                {o.supplier_status === "failed" && (
+                {o.supplier_status === "failed" && !muviinCharged(o) && (
                   <button className={btn} disabled={!!busy} onClick={() => run("Retry", { action: "retry", id: o.id })}>
                     Retry
                   </button>

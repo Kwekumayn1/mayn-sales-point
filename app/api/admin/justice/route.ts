@@ -104,7 +104,20 @@ export async function POST(request: Request) {
 
   if (action === "retry") {
     const id = String(body.id || "");
-    // Only orders Justice clearly refused (failed) can be retried here.
+    // Muviin takes the money when it accepts an order and has kept it on failed ones, so an
+    // accepted Muviin order is never sent again: that would charge the admin twice.
+    const { data: cur } = await admin
+      .from("orders")
+      .select("supplier, supplier_order_id")
+      .eq("id", id)
+      .maybeSingle();
+    if (cur && cur.supplier === "muviin" && cur.supplier_order_id) {
+      return NextResponse.json(
+        { error: "Muviin already took the money for this order. Sending it again would charge you twice." },
+        { status: 400 }
+      );
+    }
+    // Only orders the supplier clearly refused (failed) can be retried here.
     const { data: upd } = await admin
       .from("orders")
       .update({ supplier_status: null, supplier_message: null, status: "paid" })
