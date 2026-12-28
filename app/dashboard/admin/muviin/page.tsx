@@ -8,6 +8,7 @@
 //    same vendor profit, no team or affiliate shares.
 // 3) Paid Instant Data orders are sent to Muviin automatically.
 import { useEffect, useState } from "react";
+import MoolreCard from "./moolre-card";
 
 const CED = "GH\u20B5";
 const f2 = (n: any) => Number(n || 0).toFixed(2);
@@ -173,10 +174,10 @@ export default function InstantDataAdminPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-4">
       <p className="text-xs uppercase tracking-wide text-ink/50">Admin</p>
-      <h1 className="text-2xl font-black text-ink">Instant Data (Muviin)</h1>
+      <h1 className="text-2xl font-black text-ink">Instant Data &amp; Airtime</h1>
       <p className="mt-1 text-sm text-ink/60">
-        Create Instant Data products from Muviin&apos;s bundles. Paid Instant Data orders are sent to Muviin
-        automatically. Every vendor is treated the same, like the Results Checker: one customer price and one vendor
+        Create Instant Data products from Muviin&apos;s bundles. Paid orders are sent automatically to
+        the supplier you choose below. Every vendor is treated the same, like the Results Checker: one customer price and one vendor
         profit per package, no team or affiliate shares.
       </p>
 
@@ -205,13 +206,15 @@ export default function InstantDataAdminPage() {
             </p>
           )}
 
+          <MoolreCard />
+
           {air && (
             <div className="mt-4 rounded-3xl bg-white p-4 ring-1 ring-line">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-black text-ink">Airtime (any amount, GH&#8373;1 to 500)</p>
                   <p className="text-xs text-ink/60">
-                    Shows on every store link and in Buy for Customer. Taken from your Muviin airtime balance.
+                    Shows on every store link and in Buy for Customer. Paid from the wallet of the supplier chosen above.
                   </p>
                 </div>
                 <span
@@ -245,7 +248,7 @@ export default function InstantDataAdminPage() {
               </div>
               <p className="mt-2 text-[11px] text-ink/55">
                 Example at {Number(air.percent) || 0}%: GH&#8373;10 airtime gives the vendor GH&#8373;
-                {((Number(air.percent) || 0) / 10).toFixed(2)}. Set it no higher than the discount Muviin gives you.
+                {((Number(air.percent) || 0) / 10).toFixed(2)}. Set it no higher than the discount your supplier gives you.
               </p>
             </div>
           )}

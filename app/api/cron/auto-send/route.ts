@@ -35,6 +35,20 @@ async function run(request: Request) {
     .limit(5);
   for (const o of noReason || []) await syncOne(o);
 
+  // Moolre does not call us back, so ask about its airtime/data sales until they finish:
+  // every minute in the first hour, then every 15 minutes (read-only)
+  const late = new Date().getUTCMinutes() % 15 === 0;
+  const { data: open } = await admin
+    .from("orders")
+    .select("id, supplier, supplier_order_id, product_name")
+    .eq("supplier", "moolre")
+    .eq("supplier_status", "sent")
+    .not("supplier_order_id", "is", null)
+    .gte("supplier_sent_at", new Date(Date.now() - (late ? 3 * 86400000 : 3600000)).toISOString())
+    .order("supplier_sent_at", { ascending: false })
+    .limit(10);
+  await Promise.all((open || []).map((o: any) => syncOne(o).catch(() => null)));
+
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });
 
   // Anything waiting? (cheap check first, so most runs do nothing)

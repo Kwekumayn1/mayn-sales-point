@@ -16,6 +16,7 @@ import {
   muviinGetAirtimeStatus,
   mapMuviinStatus,
 } from "@/lib/suppliers/muviin";
+import { mapMoolreSale, moolreBuyAirtime, moolreBuyData, moolreSaleStatus, networkKey } from "@/lib/suppliers/moolre-sales";
 import { alertVendor } from "@/lib/sms/order-alerts";
 
 // Which supplier handles an order:
@@ -24,6 +25,8 @@ import { alertVendor } from "@/lib/sms/order-alerts";
 //   ATishare data   -> XpresPortal ("xpres")
 //   Instant Data    -> Muviin ("muviin"), packages linked on the admin Instant Data page
 //   Airtime         -> Muviin ("muviin"), any amount (see create_airtime_order)
+// Instant Data and Airtime can each be switched to Moolre ("moolre") on the admin Instant Data
+// page. supplierFor() still says "muviin" for them; resellerFor() gives the one really in use.
 const ORDER_FIELDS =
   "id, order_number, status, product_name, variant_id, variant_name, custom_field_values, supplier_status, supplier_order_id";
 
@@ -66,6 +69,7 @@ export function supplierFor(productName: any): "justice" | "xpres" | "muviin" | 
 
 export function supplierLabel(s: any): string {
   if (s === "muviin") return "Muviin";
+  if (s === "moolre") return "Moolre";
   return s === "xpres" ? "XpresPortal" : "Justice";
 }
 
@@ -73,6 +77,13 @@ export function supplierLabel(s: any): string {
 export async function autoSendOn(admin: any): Promise<boolean> {
   const { data } = await admin.from("msp_settings").select("value").eq("key", "justice_auto_send").maybeSingle();
   return !!data && data.value === "on";
+}
+
+// Who delivers Airtime / Instant Data right now
+export async function resellerFor(admin: any, productName: any): Promise<"muviin" | "moolre"> {
+  const key = isAirtime(productName) ? "airtime_supplier" : "instant_supplier";
+  const { data } = await admin.from("msp_settings").select("value").eq("key", key).maybeSingle();
+  return data && data.value === "moolre" ? "moolre" : "muviin";
 }
 
 export function planFor(order: any) {
@@ -112,6 +123,9 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
 
   // Instant Data: find the Muviin bundle linked to this package
   let bundleId = 0;
+  let moolreBundle = "";
+  let moolreNet = "";
+  const reseller = plan.supplier === "muviin" ? await resellerFor(admin, order.product_name) : "";
   const airtime = plan.supplier === "muviin" && isAirtime(order.product_name);
   const cf: any = order.custom_field_values || {};
   const airtimeAmount = Number(cf["Airtime amount"] || 0);
@@ -123,27 +137,37 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   } else if (plan.supplier === "muviin") {
     const { data: link } = await admin
       .from("muviin_bundles")
-      .select("bundle_id")
+      .select("bundle_id, network, moolre_bundle")
       .eq("variant_id", order.variant_id)
       .maybeSingle();
     bundleId = link ? Number(link.bundle_id) : 0;
-    if (!bundleId) return await noteSkip(admin, order.id, "This Instant Data package is not linked to a Muviin bundle yet.");
+    if (reseller === "moolre") {
+      moolreBundle = String((link && link.moolre_bundle) || "");
+      moolreNet = networkKey(link && link.network);
+      if (!moolreBundle || !moolreNet) {
+        return await noteSkip(admin, order.id, "This Instant Data package is not linked to a Moolre bundle yet.");
+      }
+    } else if (!bundleId) return await noteSkip(admin, order.id, "This Instant Data package is not linked to a Muviin bundle yet.");
   }
 
   // Claim the order. If someone else already did, stop.
   const { data: claimed } = await admin
     .from("orders")
-    .update({ supplier_status: "sending", supplier: plan.supplier, supplier_claimed_at: new Date().toISOString() })
+    .update({ supplier_status: "sending", supplier: reseller || plan.supplier, supplier_claimed_at: new Date().toISOString() })
     .eq("id", order.id)
     .is("supplier_status", null)
     .select("id");
   if (!claimed || claimed.length === 0) return { result: "skipped", note: "Already being sent." };
 
-  const name = supplierLabel(plan.supplier);
+  const name = supplierLabel(reseller || plan.supplier);
   let placed: any;
   if (plan.supplier === "muviin") {
     const extRef = opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
-    placed = airtime
+    if (reseller === "moolre") {
+      placed = airtime
+        ? await moolreBuyAirtime({ phone: plan.phone, amount: airtimeAmount, network: airtimeNetwork, extRef })
+        : await moolreBuyData({ phone: plan.phone, bundle: moolreBundle, network: moolreNet, extRef });
+    } else placed = airtime
       ? await muviinBuyAirtime({ phone: plan.phone, amount: airtimeAmount, network: airtimeNetwork, extRef })
       : await muviinBuyData({ bundleId, phone: plan.phone, extRef });
   } else if (plan.supplier === "xpres") {
@@ -213,7 +237,12 @@ export async function syncOne(order: any) {
 
   let got: any;
   let mapped: "completed" | "failed" | "pending";
-  if (supplier === "muviin") {
+  if (supplier === "moolre") {
+    const m = await moolreSaleStatus(order.supplier_order_id);
+    if (!m.ok) return { ok: false, note: m.message };
+    got = { status: m.tx === 2 ? "FAILED (Moolre returned the money)" : m.status };
+    mapped = mapMoolreSale(m.tx);
+  } else if (supplier === "muviin") {
     got = isAirtime(order.product_name)
       ? await muviinGetAirtimeStatus(order.supplier_order_id)
       : await muviinGetStatus(order.supplier_order_id);

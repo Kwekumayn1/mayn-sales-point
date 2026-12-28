@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { dispatchOrder, supplierFor, supplierLabel, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, isAirtime, supplierFor, supplierLabel, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
 
 // A supplier refused because OUR account there had no money (not the customer's fault).
 // Only these failures are re-sent in bulk; wrong numbers, unavailable packages and
@@ -98,7 +98,8 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
   const outOfFunds = new Set<string>();
   let done = 0;
   for (const o of queue) {
-    const sup = supplierFor(o.product_name);
+    // Airtime and Instant Data can have different suppliers, so one running low must not hold the other
+    const sup = supplierFor(o.product_name) + (isAirtime(o.product_name) ? "-airtime" : "");
     if (done >= max || Date.now() - started > timeMs || (sup && outOfFunds.has(sup))) {
       out.left++;
       continue;
@@ -138,13 +139,14 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
       if (o.retry) out.retried++;
       else out.sent++;
     } else if (r.result === "failed") {
+      const who = String(r.note || "").split(":")[0] || supplierLabel(sup); // notes start with "Supplier: "
       out.failed++;
       if (isBalanceFailure(r.note)) {
         if (sup) outOfFunds.add(sup);
-        if (out.lowBalance.indexOf(supplierLabel(sup)) < 0) out.lowBalance.push(supplierLabel(sup));
+        if (out.lowBalance.indexOf(who) < 0) out.lowBalance.push(who);
       } else if (isUnreachableFailure(r.note)) {
         if (sup) outOfFunds.add(sup);
-        if (out.unreachable.indexOf(supplierLabel(sup)) < 0) out.unreachable.push(supplierLabel(sup));
+        if (out.unreachable.indexOf(who) < 0) out.unreachable.push(who);
       } else {
         out.check.push(o.order_number + ": " + r.note);
       }

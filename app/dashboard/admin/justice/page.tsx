@@ -34,6 +34,7 @@ function muviinCharged(o: any): boolean {
 // Which supplier an order goes to: Instant Data and airtime -> Muviin, ATishare -> XpresPortal, MTN -> Justice
 function supplierOf(o: any): string {
   if (o.supplier === "muviin") return "Muviin";
+  if (o.supplier === "moolre") return "Moolre";
   if (o.supplier === "xpres") return "XpresPortal";
   if (o.supplier === "justice") return "Justice";
   const p = String(o.product_name || "");
