@@ -51,6 +51,11 @@ export function isAirtime(productName: any): boolean {
   return /^airtime\b/i.test(String(productName || "").trim());
 }
 
+// Normal MTN data (sent through Justice). Not Instant Data, airtime, BigTime or MTN SIM fees.
+export function isMtnData(productName: any): boolean {
+  return /\bdata\b/i.test(String(productName || "")) && supplierFor(productName) === "justice" && networkOf(productName) === "MTN";
+}
+
 export function supplierFor(productName: any): "justice" | "xpres" | "muviin" | "" {
   if (isInstantData(productName) || isAirtime(productName)) return "muviin";
   if (networkOf(productName) === "MTN") return "justice";

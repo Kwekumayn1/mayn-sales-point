@@ -2,7 +2,8 @@
 // remember who paid, send the order to Justice, and text the payer.
 // Each part is separate, so one failing never stops the others.
 import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
-import { dispatchOrder } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, isMtnData } from "@/lib/suppliers/dispatch";
+import { ghanaLocal } from "@/lib/phone";
 import { sendSms } from "@/lib/sms/provider";
 import { getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
 import { randomInt } from "crypto";
@@ -90,6 +91,21 @@ async function isAirtimeOrder(admin: any, orderId: string): Promise<boolean> {
   }
 }
 
+// Temporary SMS wording for MTN data buyers while the MTN portal is down.
+// msp_settings: mtn_notice_sms (the text) and mtn_notice_until (it stops by itself then).
+async function mtnNoticeText(admin: any, orderId: string): Promise<string> {
+  try {
+    const { data } = await admin.from("msp_settings").select("key, value").in("key", ["mtn_notice_sms", "mtn_notice_until"]);
+    const get = (k: string) => String(((data || []).find((r: any) => r.key === k) || {}).value || "");
+    const until = Date.parse(get("mtn_notice_until"));
+    if (!get("mtn_notice_sms") || !(until > Date.now())) return "";
+    const { data: o } = await admin.from("orders").select("product_name").eq("id", orderId).maybeSingle();
+    return o && isMtnData(o.product_name) ? get("mtn_notice_sms") : "";
+  } catch {
+    return "";
+  }
+}
+
 async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   const s = await getFeeSettings(admin);
   if (!s.paidSmsEnabled || !payer) return;
@@ -104,10 +120,12 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
 
   const total = await orderTotalDue(admin, order.order_number, order.unit_price);
   const vendorPhone = await vendorPhoneOf(admin, order.id);
-  const message = s.paidSmsTemplate
-    ? s.paidSmsTemplate
+  const notice = await mtnNoticeText(admin, order.id);
+  const template = notice || s.paidSmsTemplate;
+  const message = template
+    ? template
         .split("{vendor_phone}")
-        .join(vendorPhone || "your vendor")
+        .join((notice && ghanaLocal(vendorPhone)) || vendorPhone || "your vendor")
         .split("{amount}")
         .join("GH" + total.toFixed(2))
         .split("{order}")
