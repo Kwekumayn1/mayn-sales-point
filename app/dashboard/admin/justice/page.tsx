@@ -159,7 +159,7 @@ export default function JusticePage() {
       const lines = [
         "Sent: " + (r.sent || 0) + " | Re-sent after low balance: " + (r.retried || 0),
         (r.lowBalance || []).length
-          ? "Low balance at " + r.lowBalance.join(", ") + ": top up; orders then go out within 5 minutes."
+          ? "Low balance at " + r.lowBalance.join(", ") + ": top up; orders then go out within about a minute."
           : "",
         (r.unreachable || []).length
           ? r.unreachable.join(", ") + " unreachable: orders go out by themselves when it is back."
@@ -244,7 +244,7 @@ export default function JusticePage() {
       </div>
       <p className="mt-2 text-xs text-ink/50">
         Sends paid orders not sent yet, and re-sends ones that failed for low supplier balance or Justice being
-        unreachable. With auto-send ON it also runs every 5 minutes. Wrong numbers and unclear answers are skipped for
+        unreachable. With auto-send ON it also checks every minute. Wrong numbers and unclear answers are skipped for
         you to check. Each order is locked, so none goes out twice.
       </p>
 

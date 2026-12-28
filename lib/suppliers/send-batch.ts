@@ -20,6 +20,12 @@ export function isRetryableFailure(msg: any): boolean {
   return isBalanceFailure(msg) || isUnreachableFailure(msg);
 }
 
+// How much Justice asked for when it refused an order for low balance
+// ("Insufficient balance. Required: 8.2, Available: 3.3"). 0 = not known, so just try.
+export function neededFor(msg: any): number {
+  return Number((String(msg || "").match(/required:\s*([\d.]+)/i) || [])[1] || 0) || 0;
+}
+
 const STUCK_MS = 10 * 60 * 1000;
 
 // "Send paid orders now" on the admin Supplier orders page:
@@ -29,7 +35,8 @@ const STUCK_MS = 10 * 60 * 1000;
 //     no open refund) are re-sent.
 //  If a supplier says its balance is low again, the rest of that supplier's orders wait for the next run.
 //  Every send claims the order first, so nothing can go out twice.
-export async function sendPaidBatch(opts?: { timeMs?: number; max?: number }) {
+// opts.holdJustice: leave Justice's low-balance orders alone this time (the wallet is still too low)
+export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; holdJustice?: boolean }) {
   const admin: any = createAdminClient();
   const started = Date.now();
   const timeMs = (opts && opts.timeMs) || 45000;
@@ -78,7 +85,11 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number }) {
     .is("supplier_order_id", null)
     .order("created_at", { ascending: true })
     .limit(200);
-  const retryable = (failedRows || []).filter((o: any) => isRetryableFailure(o.supplier_message));
+  const retryable = (failedRows || []).filter(
+    (o: any) =>
+      isRetryableFailure(o.supplier_message) &&
+      !(opts && opts.holdJustice && supplierFor(o.product_name) === "justice" && isBalanceFailure(o.supplier_message))
+  );
   const queue = [
     ...(unsent || []).map((o: any) => ({ ...o, retry: false })),
     ...retryable.map((o: any) => ({ ...o, retry: true })),
