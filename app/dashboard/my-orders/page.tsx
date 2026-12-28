@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import QueuedActions from "./queued-actions";
+import { mtnNoticeFor, type MtnNotice } from "./mtn-notice";
 
 function label(s: string): string {
   if (s === "paid") return "Paid successfully";
@@ -73,10 +74,15 @@ export default function MyOrdersPage() {
   const [replaced, setReplaced] = useState<Record<string, any>>({});
   const [needsCode, setNeedsCode] = useState<Record<string, boolean>>({});
   const [qinfo, setQinfo] = useState<Record<string, any>>({});
+  const [mtnNotice, setMtnNotice] = useState<MtnNotice>(null);
 
   async function loadRows() {
     const supabase: any = createClient();
-    const { data, error } = await supabase.rpc("my_orders", { p_limit: 300 });
+    const [{ data, error }, mn]: any = await Promise.all([
+      supabase.rpc("my_orders", { p_limit: 300 }),
+      supabase.rpc("mtn_delivery_notice"),
+    ]);
+    setMtnNotice(mn && !mn.error && mn.data ? mn.data : null);
     setLoading(false);
     if (error) {
       setErr(error.message);
@@ -254,6 +260,10 @@ export default function MyOrdersPage() {
                   refundsPaused={!!(qinfo[r.order_id] && qinfo[r.order_id].refunds_paused)}
                   onDone={() => void syncAndReload()}
                 />
+              </div>
+            ) : mtnNoticeFor(r, mtnNotice, false) ? (
+              <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">
+                {mtnNoticeFor(r, mtnNotice, false)}
               </div>
             ) : delivery(r) && (
               <div className={"mt-1 text-xs font-medium " + delivery(r).cls}>
