@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import TelecelCard from "./telecel-card";
 
 const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
@@ -37,9 +38,11 @@ function supplierOf(o: any): string {
   if (o.supplier === "moolre") return "Moolre";
   if (o.supplier === "xpres") return "XpresPortal";
   if (o.supplier === "justice") return "Justice";
+  if (o.supplier === "brosoleen") return "Brosoleen";
   const p = String(o.product_name || "");
   if (/instant data|^\s*airtime/i.test(p)) return "Muviin";
   if (!/big\s*time/i.test(p) && (/ishare|airtel/i.test(p) || /^\s*at\b/i.test(p))) return "XpresPortal";
+  if (/telecel/i.test(p)) return "Brosoleen";
   return "Justice";
 }
 
@@ -63,6 +66,7 @@ const CATS: [string, string][] = [
   ["airtime", "Airtime"],
   ["ishare", "AT iShare"],
   ["bigtime", "AT BigTime"],
+  ["telecel", "Telecel Data"],
   ["other", "Other"],
 ];
 const STATES: [string, string][] = [
@@ -200,7 +204,7 @@ export default function JusticePage() {
     <main className="mx-auto max-w-4xl px-4 py-8">
       <h1 className="font-display text-2xl text-indigo">Supplier orders</h1>
       <p className="mt-1 text-sm text-ink/60">
-        MTN data goes to Justice Data Shop. ATishare data goes to XpresPortal.
+        MTN data goes to Justice Data Shop. ATishare data goes to XpresPortal. Telecel data goes to Brosoleen.
       </p>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -234,6 +238,8 @@ export default function JusticePage() {
           </button>
         </div>
       </div>
+
+      <TelecelCard />
 
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={btnMain} disabled={!!busy} onClick={sendPaid}>

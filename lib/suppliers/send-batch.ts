@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { dispatchOrder, isAirtime, supplierFor, supplierLabel, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, isAirtime, supplierFor, supplierLabel, supplierProducts } from "@/lib/suppliers/dispatch";
+import { telecelSettings } from "@/lib/suppliers/brosoleen";
 
 // A supplier refused because OUR account there had no money (not the customer's fault).
 // Only these failures are re-sent in bulk; wrong numbers, unavailable packages and
@@ -68,13 +69,15 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
     }
   }
 
+  const telecelOn = (await telecelSettings(admin)).on;
+
   // 2 + 3. What to send, oldest first
   const { data: unsent } = await admin
     .from("orders")
     .select("id, order_number, product_name, created_at")
     .eq("status", "paid")
     .is("supplier_status", null)
-    .or(SUPPLIER_PRODUCTS)
+    .or(supplierProducts(telecelOn))
     .order("created_at", { ascending: true })
     .limit(200);
   const { data: failedRows } = await admin
@@ -88,6 +91,7 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
   const retryable = (failedRows || []).filter(
     (o: any) =>
       isRetryableFailure(o.supplier_message) &&
+      (telecelOn || supplierFor(o.product_name) !== "brosoleen") &&
       !(opts && opts.holdJustice && supplierFor(o.product_name) === "justice" && isBalanceFailure(o.supplier_message))
   );
   const queue = [

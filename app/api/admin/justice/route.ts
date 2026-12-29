@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     // One page of supplier orders, filtered by product category and status
     const size = [30, 50, 100, 200, 400].includes(Number(body.size)) ? Number(body.size) : 30;
     const page = Math.max(1, Math.floor(Number(body.page) || 1));
-    const cat = ["all", "mtn", "instant", "airtime", "ishare", "bigtime", "other"].includes(body.cat) ? body.cat : "all";
+    const cat = ["all", "mtn", "instant", "airtime", "ishare", "bigtime", "telecel", "other"].includes(body.cat) ? body.cat : "all";
     const state = ["all", "attention", "sent", "delivered", "replacing", "cancelled", "other"].includes(body.state)
       ? body.state
       : "all";

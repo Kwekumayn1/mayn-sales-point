@@ -17,12 +17,14 @@ import {
   mapMuviinStatus,
 } from "@/lib/suppliers/muviin";
 import { mapMoolreSale, moolreBuyAirtime, moolreBuyData, moolreSaleStatus, networkKey } from "@/lib/suppliers/moolre-sales";
+import { brosoleenGetOrder, brosoleenPlaceOrder, mapBrosoleenStatus, telecelSettings } from "@/lib/suppliers/brosoleen";
 import { alertVendor } from "@/lib/sms/order-alerts";
 
 // Which supplier handles an order:
 //   MTN data        -> Justice Data Shop ("justice"), network MTN
 //   AT BigTime data -> Justice Data Shop ("justice"), network AIRTELTIGO_BIGTIME
 //   ATishare data   -> XpresPortal ("xpres")
+//   Telecel data    -> Brosoleen ("brosoleen"), with its own on/off switch on the Supplier orders page
 //   Instant Data    -> Muviin ("muviin"), packages linked on the admin Instant Data page
 //   Airtime         -> Muviin ("muviin"), any amount (see create_airtime_order)
 // Instant Data and Airtime can each be switched to Moolre ("moolre") on the admin Instant Data
@@ -33,6 +35,17 @@ const ORDER_FIELDS =
 // Paid orders a supplier can take (used to find orders waiting to be sent)
 export const SUPPLIER_PRODUCTS =
   "product_name.ilike.%instant data%,product_name.ilike.airtime%,product_name.ilike.%mtn%,product_name.ilike.%ishare%,product_name.ilike.%airtel%,product_name.ilike.at%,product_name.ilike.%bigtime%,product_name.ilike.%big time%";
+
+// The same list, plus Telecel only while its own switch is on
+export function supplierProducts(telecelOn: boolean): string {
+  return SUPPLIER_PRODUCTS + (telecelOn ? ",product_name.ilike.%telecel%data%" : "");
+}
+
+// Normal Telecel data. Not Instant Data or airtime.
+export function isTelecelData(productName: any): boolean {
+  const p = String(productName || "");
+  return /telecel.*\bdata\b/i.test(p) && !isInstantData(p) && !isAirtime(p);
+}
 
 export function isBigTime(productName: any): boolean {
   return /big\s*time/i.test(String(productName || ""));
@@ -59,17 +72,19 @@ export function isMtnData(productName: any): boolean {
   return /\bdata\b/i.test(String(productName || "")) && supplierFor(productName) === "justice" && networkOf(productName) === "MTN";
 }
 
-export function supplierFor(productName: any): "justice" | "xpres" | "muviin" | "" {
+export function supplierFor(productName: any): "justice" | "xpres" | "muviin" | "brosoleen" | "" {
   if (isInstantData(productName) || isAirtime(productName)) return "muviin";
   if (networkOf(productName) === "MTN") return "justice";
   if (isBigTime(productName)) return "justice";
   if (isAtIshare(productName)) return "xpres";
+  if (isTelecelData(productName)) return "brosoleen";
   return "";
 }
 
 export function supplierLabel(s: any): string {
   if (s === "muviin") return "Muviin";
   if (s === "moolre") return "Moolre";
+  if (s === "brosoleen") return "Brosoleen";
   return s === "xpres" ? "XpresPortal" : "Justice";
 }
 
@@ -90,13 +105,14 @@ export function planFor(order: any) {
   const supplier = supplierFor(order.product_name);
   const size = parseSizeGb(order.variant_name);
   const phone = normalizePhone(beneficiaryOf(order.custom_field_values));
-  if (!supplier) return { ok: false, note: "Not an MTN, AT BigTime, ATishare or Instant Data order." };
+  if (!supplier) return { ok: false, note: "Not an MTN, AT BigTime, ATishare, Telecel or Instant Data order." };
   if (supplier === "muviin") {
     if (!phone) return { ok: false, note: "Beneficiary number is missing or not a valid 10-digit number." };
     return { ok: true, supplier, network: "", size: 0, phone };
   }
   if (!size) return { ok: false, note: "No GB size found in the option name." };
   if (!phone) return { ok: false, note: "Beneficiary number is missing or not a valid 10-digit number." };
+  if (supplier === "brosoleen") return { ok: true, supplier, network: "TELECEL", size, phone };
   const network =
     supplier === "xpres" ? "AT" : networkOf(order.product_name) === "MTN" ? "MTN" : "AIRTELTIGO_BIGTIME";
   return { ok: true, supplier, network, size, phone };
@@ -116,6 +132,13 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   }
   if (!(opts && opts.force) && !(await autoSendOn(admin))) {
     return { result: "skipped", note: "Auto-send is off." };
+  }
+
+  // Telecel has its own switch. While it is off, only the admin's "Send now" sends (used for testing).
+  const telecel = supplierFor(order.product_name) === "brosoleen" ? await telecelSettings(admin) : null;
+  if (telecel && !telecel.on && !(opts && opts.force)) return { result: "skipped", note: "Telecel auto-send is off." };
+  if (telecel && (!telecel.networkId || !telecel.gbUnit)) {
+    return { result: "skipped", note: "Save the Telecel settings on the Supplier orders page first." };
   }
 
   const plan: any = planFor(order);
@@ -174,6 +197,14 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
     const reference =
       opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number;
     placed = await xpresPlaceOrder({ phone: plan.phone, size: plan.size, reference });
+  } else if (plan.supplier === "brosoleen" && telecel) {
+    placed = await brosoleenPlaceOrder({
+      phone: plan.phone,
+      sizeGb: plan.size,
+      networkId: telecel.networkId,
+      gbUnit: telecel.gbUnit,
+      reference: opts && opts.retry ? order.order_number + "-R" + Date.now().toString(36) : order.order_number,
+    });
   } else {
     const site = String(process.env.SITE_URL || "").replace(/\/+$/, "");
     placed = await justicePlaceOrder({
@@ -252,6 +283,10 @@ export async function syncOne(order: any) {
     got = await xpresGetOrder(order.supplier_order_id);
     if (!got.ok) return { ok: false, note: got.message };
     mapped = mapXpresStatus(got.status);
+  } else if (supplier === "brosoleen") {
+    got = await brosoleenGetOrder(order.supplier_order_id);
+    if (!got.ok) return { ok: false, note: got.message };
+    mapped = mapBrosoleenStatus(got.status);
   } else {
     got = await justiceGetOrder(order.supplier_order_id);
     if (!got.ok) return { ok: false, note: got.message };

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { autoSendOn, supplierFor, syncOne, SUPPLIER_PRODUCTS } from "@/lib/suppliers/dispatch";
+import { autoSendOn, supplierFor, syncOne, supplierProducts } from "@/lib/suppliers/dispatch";
 import { isBalanceFailure, isRetryableFailure, neededFor, sendPaidBatch } from "@/lib/suppliers/send-batch";
+import { telecelSettings } from "@/lib/suppliers/brosoleen";
 import { justiceBalance } from "@/lib/suppliers/justice";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +50,21 @@ async function run(request: Request) {
     .limit(10);
   await Promise.all((open || []).map((o: any) => syncOne(o).catch(() => null)));
 
+  // Brosoleen (Telecel) does not call us back either: ask in the same way
+  const { data: telecelOpen } = await admin
+    .from("orders")
+    .select("id, supplier, supplier_order_id, product_name")
+    .eq("supplier", "brosoleen")
+    .eq("supplier_status", "sent")
+    .not("supplier_order_id", "is", null)
+    .gte("supplier_sent_at", new Date(Date.now() - (late ? 3 * 86400000 : 3600000)).toISOString())
+    .order("supplier_sent_at", { ascending: false })
+    .limit(late ? 25 : 10);
+  await Promise.all((telecelOpen || []).map((o: any) => syncOne(o).catch(() => null)));
+
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });
+
+  const telecelOn = (await telecelSettings(admin)).on;
 
   // Anything waiting? (cheap check first, so most runs do nothing)
   const { data: unsent } = await admin
@@ -57,7 +72,7 @@ async function run(request: Request) {
     .select("id")
     .eq("status", "paid")
     .is("supplier_status", null)
-    .or(SUPPLIER_PRODUCTS)
+    .or(supplierProducts(telecelOn))
     .limit(1);
   const { data: failed } = await admin
     .from("orders")
@@ -68,7 +83,9 @@ async function run(request: Request) {
     .order("created_at", { ascending: true })
     .limit(200);
   const { data: sending } = await admin.from("orders").select("id").eq("supplier_status", "sending").limit(1);
-  const waiting = (failed || []).filter((o: any) => isRetryableFailure(o.supplier_message));
+  const waiting = (failed || []).filter(
+    (o: any) => isRetryableFailure(o.supplier_message) && (telecelOn || supplierFor(o.product_name) !== "brosoleen")
+  );
   // Orders waiting only for money in the Justice wallet: read the balance first, and leave them
   // alone until it covers the oldest one, which goes first (so Justice is not sent orders it must refuse).
   const poor = waiting.filter((o: any) => supplierFor(o.product_name) === "justice" && isBalanceFailure(o.supplier_message));
