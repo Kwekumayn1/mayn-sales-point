@@ -1,12 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { dispatchOrder, isAirtime, supplierFor, supplierLabel, supplierProducts } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, supplierFor, supplierLabel, supplierProducts } from "@/lib/suppliers/dispatch";
 import { telecelSettings } from "@/lib/suppliers/brosoleen";
 
 // A supplier refused because OUR account there had no money (not the customer's fault).
 // Only these failures are re-sent in bulk; wrong numbers, unavailable packages and
 // unclear answers stay for the admin to check.
 const BALANCE_RE =
-  /insufficient|not enough (balance|fund|credit|money)|low (balance|wallet|fund)|wallet balance|balance (is )?(too )?low|top ?up your|available:\s*-?[\d.]/i;
+  /insufficient|not (have |having )?(a )?(sufficient|enough) (balance|fund|credit|money)|low (balance|wallet|fund)|wallet balance|balance (is )?(too )?low|top ?up your|available:\s*-?[\d.]/i;
 export function isBalanceFailure(msg: any): boolean {
   return BALANCE_RE.test(String(msg || ""));
 }
@@ -74,7 +74,7 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
   // 2 + 3. What to send, oldest first
   const { data: unsent } = await admin
     .from("orders")
-    .select("id, order_number, product_name, created_at")
+    .select("id, order_number, product_name, unit_price, quantity, created_at")
     .eq("status", "paid")
     .is("supplier_status", null)
     .or(supplierProducts(telecelOn))
@@ -82,7 +82,7 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
     .limit(200);
   const { data: failedRows } = await admin
     .from("orders")
-    .select("id, order_number, product_name, supplier_message, created_at")
+    .select("id, order_number, product_name, unit_price, quantity, supplier_message, created_at")
     .eq("status", "paid")
     .eq("supplier_status", "failed")
     .is("supplier_order_id", null)
@@ -99,12 +99,16 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
     ...retryable.map((o: any) => ({ ...o, retry: true })),
   ].sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
 
-  const outOfFunds = new Set<string>();
+  // Supplier -> cheapest order it refused for low balance. For Muviin/Moolre, cheaper orders may
+  // still go through, so one big order waiting never blocks the small ones behind it.
+  const outOfFunds = new Map<string, number>();
   let done = 0;
   for (const o of queue) {
-    // Airtime and Instant Data can have different suppliers, so one running low must not hold the other
-    const sup = supplierFor(o.product_name) + (isAirtime(o.product_name) ? "-airtime" : "");
-    if (done >= max || Date.now() - started > timeMs || (sup && outOfFunds.has(sup))) {
+    // Airtime and each Instant Data product can have different suppliers, so one running low must not hold the others
+    const base = supplierFor(o.product_name);
+    const sup = base === "muviin" ? base + ":" + o.product_name : base;
+    const price = base === "muviin" ? Number(o.unit_price || 0) * Number(o.quantity || 1) : 0;
+    if (done >= max || Date.now() - started > timeMs || (sup && outOfFunds.has(sup) && price >= Number(outOfFunds.get(sup)))) {
       out.left++;
       continue;
     }
@@ -143,13 +147,13 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
       if (o.retry) out.retried++;
       else out.sent++;
     } else if (r.result === "failed") {
-      const who = String(r.note || "").split(":")[0] || supplierLabel(sup); // notes start with "Supplier: "
+      const who = String(r.note || "").split(":")[0] || supplierLabel(base); // notes start with "Supplier: "
       out.failed++;
       if (isBalanceFailure(r.note)) {
-        if (sup) outOfFunds.add(sup);
+        if (sup) outOfFunds.set(sup, price);
         if (out.lowBalance.indexOf(who) < 0) out.lowBalance.push(who);
       } else if (isUnreachableFailure(r.note)) {
-        if (sup) outOfFunds.add(sup);
+        if (sup) outOfFunds.set(sup, price);
         if (out.unreachable.indexOf(who) < 0) out.unreachable.push(who);
       } else {
         out.check.push(o.order_number + ": " + r.note);

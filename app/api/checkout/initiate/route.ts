@@ -8,14 +8,14 @@ import { isPhoneField, ghanaLocal, phoneProblem } from "@/lib/phone";
 export const dynamic = "force-dynamic";
 
 // The checkout page asks for the service fee so it can show the total
-export async function GET() {
+export async function GET(request: Request) {
   const admin: any = createAdminClient();
   const s = await getFeeSettings(admin);
-  const { data: sup } = await admin.from("msp_settings").select("value").eq("key", "instant_supplier").maybeSingle();
+  const variant = new URL(request.url).searchParams.get("variant") || "";
+  const exact = /^[0-9a-f-]{36}$/i.test(variant) && (await exactPriceItem(admin, variant));
   return NextResponse.json({
     order_fee: s.orderFee,
-    wallet_order_fee: s.walletOrderFee,
-    instant_exact: !!sup && sup.value === "moolre", // Instant Data at Moolre's exact price: no charges
+    wallet_order_fee: exact ? 0 : s.walletOrderFee, // Moolre's exact price: no charges
   });
 }
 

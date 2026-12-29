@@ -4,6 +4,7 @@ import { autoSendOn, supplierFor, syncOne, supplierProducts } from "@/lib/suppli
 import { isBalanceFailure, isRetryableFailure, neededFor, sendPaidBatch } from "@/lib/suppliers/send-batch";
 import { telecelSettings } from "@/lib/suppliers/brosoleen";
 import { moolreBundles, refreshMoolrePrices } from "@/lib/suppliers/moolre-sales";
+import { autoSwitchToMoolre } from "@/lib/suppliers/moolre-switch";
 import { justiceBalance } from "@/lib/suppliers/justice";
 
 export const dynamic = "force-dynamic";
@@ -63,14 +64,16 @@ async function run(request: Request) {
     .limit(late ? 25 : 10);
   await Promise.all((telecelOpen || []).map((o: any) => syncOne(o).catch(() => null)));
 
-  // Once an hour: follow Moolre's prices while Instant Data is sold at Moolre's exact price
+  // Once an hour: follow Moolre's prices for everything sold at Moolre's exact price
   if (new Date().getUTCMinutes() === 7) {
     try {
       const { data: sup } = await admin.from("msp_settings").select("value").eq("key", "instant_supplier").maybeSingle();
-      if (sup && sup.value === "moolre") {
+      const { data: only } = await admin.from("muviin_bundles").select("variant_id").eq("bundle_id", 0).limit(1);
+      const onMoolre = !!sup && sup.value === "moolre";
+      if (onMoolre || (only && only.length)) {
         const r = await moolreBundles();
         if (r.ok && (await refreshMoolrePrices(admin, r.bundles))) {
-          const { data: done, error } = await admin.rpc("instant_apply", { p_to: "moolre" });
+          const { data: done, error } = await admin.rpc("instant_apply", { p_to: onMoolre ? "moolre" : "muviin" });
           console.log("Moolre prices changed, Instant Data updated", error ? error.message : JSON.stringify(done));
         }
       }
@@ -80,6 +83,13 @@ async function run(request: Request) {
   }
 
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });
+
+  // Muviin money finished? Move Airtime and Instant Data to Moolre before sending what waits
+  try {
+    await autoSwitchToMoolre(admin);
+  } catch (e: any) {
+    console.log("auto switch check failed", e && e.message);
+  }
 
   const telecelOn = (await telecelSettings(admin)).on;
 

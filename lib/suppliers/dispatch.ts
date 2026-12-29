@@ -148,7 +148,7 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
   let bundleId = 0;
   let moolreBundle = "";
   let moolreNet = "";
-  const reseller = plan.supplier === "muviin" ? await resellerFor(admin, order.product_name) : "";
+  let reseller = plan.supplier === "muviin" ? await resellerFor(admin, order.product_name) : "";
   const airtime = plan.supplier === "muviin" && isAirtime(order.product_name);
   const cf: any = order.custom_field_values || {};
   const airtimeAmount = Number(cf["Airtime amount"] || 0);
@@ -164,6 +164,10 @@ export async function dispatchOrder(orderId: string, opts?: { force?: boolean; r
       .eq("variant_id", order.variant_id)
       .maybeSingle();
     bundleId = link ? Number(link.bundle_id) : 0;
+    // Moolre-only packages (no Muviin bundle) always go through Moolre; an old package Moolre
+    // does not have still goes through Muviin.
+    if (link && link.moolre_bundle && !bundleId) reseller = "moolre";
+    if (link && !link.moolre_bundle && bundleId) reseller = "muviin";
     if (reseller === "moolre") {
       moolreBundle = String((link && link.moolre_bundle) || "");
       moolreNet = networkKey(link && link.network);

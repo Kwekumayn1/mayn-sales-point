@@ -191,6 +191,20 @@ export function networkKey(name: any): string {
   return n.includes("mtn") ? "mtn" : /telecel|vodafone/.test(n) ? "telecel" : /airtel|tigo|\bat\b/.test(n) ? "at" : "";
 }
 
+// Package type for the USSD type menu. Only words the USSD gateway already accepts are used;
+// anything else is "Data" (shown as Normal).
+export function bundleType(b: MoolreBundle): string {
+  const m = (b.category + " " + b.bundle).match(/video|social|midnight|kokrokoo/i);
+  return m ? m[0].charAt(0).toUpperCase() + m[0].slice(1).toLowerCase() : "Data";
+}
+
+// "1.5 GB", 30 days -> "1.5GiB 30 days Data" (GB is written GiB, like the other Instant Data packages)
+export function bundleName(b: MoolreBundle): string {
+  const size = b.data.replace(/(\d+)\.(\d*?)0+(?=\s*[gm]i?b)/i, (_m, a, c) => a + (c ? "." + c : "")).replace(/\s+/g, "").replace(/gb$/i, "GiB");
+  const days = /no|none|never/i.test(b.validity) ? "" : b.validity.trim().toLowerCase().slice(0, 9);
+  return [size, days, bundleType(b)].filter(Boolean).join(" ");
+}
+
 // The one Moolre bundle that is clearly the same package: same network, same price, same size
 // (within 1.5%). Two equally good candidates = no guess, the admin chooses.
 export function matchBundle(pkg: { network: any; bundle: any; cost: any; bundle_type?: any }, list: MoolreBundle[]): MoolreBundle | null {

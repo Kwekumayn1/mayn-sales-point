@@ -416,6 +416,8 @@ export async function advance(
       if (groups.length > 1) {
         return show("ptype", groupsText(groups, await typeLabels(admin)), { ...nd, groups });
       }
+      // Only one type: no menu, but its name is still left out (the gateway rejects words like Data)
+      if (groups.length === 1) nd.group = groups[0];
       const r = await renderPackages(admin, nd, 1);
       if (!r) return invalid("No packages available.");
       return show("package", r.text, {

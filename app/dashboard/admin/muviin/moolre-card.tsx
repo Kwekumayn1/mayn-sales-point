@@ -24,6 +24,8 @@ const netOf = (n: any) => {
   return s.includes("mtn") ? "mtn" : /telecel|vodafone/.test(s) ? "telecel" : "at";
 };
 
+const NET_NAMES: Record<string, string> = { telecel: "Telecel", mtn: "MTN", at: "AT" };
+
 export default function MoolreCard() {
   const [info, setInfo] = useState<any>(null);
   const [bundles, setBundles] = useState<any[]>([]);
@@ -31,6 +33,8 @@ export default function MoolreCard() {
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [open, setOpen] = useState(false);
   const [pct, setPct] = useState("");
+  const [addNet, setAddNet] = useState(""); // network whose Moolre packages are being chosen
+  const [ticks, setTicks] = useState<string[]>([]);
 
   const say = (text: string, bad = false) => setMsg({ text, bad });
 
@@ -101,6 +105,42 @@ export default function MoolreCard() {
     await load();
   }
 
+  async function openAdd(net: string) {
+    setTicks([]);
+    if (addNet === net) return setAddNet("");
+    if (!bundles.length) {
+      setBusy("add");
+      const r = await api({ action: "bundles" });
+      setBusy("");
+      if (r.error) return say("Moolre said: " + r.error, true);
+      setBundles(r.bundles);
+    }
+    setMsg(null);
+    setAddNet(net);
+  }
+
+  async function addTicked() {
+    const name = NET_NAMES[addNet];
+    if (!window.confirm("Put " + ticks.length + " " + name + " package(s) on sale for all vendors now? Customers pay Moolre's exact price and the orders are paid from your Moolre wallet.")) return;
+    setBusy("add");
+    const r = await api({ action: "add", network: addNet, bundles: ticks });
+    setBusy("");
+    say(r.error || r.added + " " + name + " package(s) are now on sale.", !!r.error);
+    if (!r.error) {
+      setAddNet("");
+      setTicks([]);
+    }
+    await load();
+  }
+
+  async function setAuto(on: boolean) {
+    setBusy("auto");
+    const r = await api({ action: "auto", on });
+    setBusy("");
+    say(r.error || (on ? "Automatic switch is on." : "Automatic switch is off."), !!r.error);
+    await load();
+  }
+
   async function savePct() {
     setBusy("pct");
     const r = await api({ action: "percent", percent: pct });
@@ -129,6 +169,11 @@ export default function MoolreCard() {
       </div>
     </div>
   );
+  const sold = new Set(info.packages.filter((p: any) => p.moolre_bundle).map((p: any) => netOf(p.network) + ":" + p.moolre_bundle));
+  const fresh = bundles
+    .filter((b) => b.network === addNet && b.price > 0 && !sold.has(addNet + ":" + b.bundle))
+    .sort((a, b) => a.price - b.price);
+  const allMoolre = info.airtime === "moolre" && info.instant === "moolre";
   const linked = info.packages.filter((p: any) => p.moolre_bundle).length;
 
   return (
@@ -138,6 +183,22 @@ export default function MoolreCard() {
         {row("airtime", "Airtime")}
         {row("instant", "Instant Data")}
       </div>
+
+      {!allMoolre && (
+        <label className="mt-2 flex items-start gap-3 rounded-xl bg-ink/5 px-3 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-5 w-5"
+            checked={!!info.auto}
+            disabled={!!busy}
+            onChange={(e) => void setAuto(e.target.checked)}
+          />
+          <span className="text-xs text-ink/75">
+            <span className="block text-sm font-bold text-ink">Move to Moolre when Muviin money finishes</span>
+            Happens when Muviin refuses an order for low balance and has less than {CED} 10 left. Orders waiting are then sent through Moolre.
+          </span>
+        </label>
+      )}
 
       <div className="mt-3 flex items-end gap-2">
         <label className="flex-1 text-xs font-bold text-ink">
@@ -171,6 +232,59 @@ export default function MoolreCard() {
         <p className={"mt-2 rounded-xl px-3 py-2 text-sm font-semibold " + (msg.bad ? "bg-red-50 text-red-700" : "bg-green-50 text-green-800")}>
           {msg.text}
         </p>
+      )}
+
+      <p className="mt-4 text-sm font-black text-ink">Add packages from Moolre</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {["telecel", "mtn", "at"].map((k) => (
+          <button
+            key={k}
+            disabled={!!busy}
+            onClick={() => void openAdd(k)}
+            className={"rounded-pill px-4 py-2 text-sm font-bold disabled:opacity-50 " + (addNet === k ? "bg-ink text-white" : "bg-white ring-1 ring-line")}
+          >
+            {NET_NAMES[k]}
+          </button>
+        ))}
+      </div>
+      {addNet && (
+        <div className="mt-2">
+          {fresh.length === 0 && <p className="py-2 text-xs text-ink/60">Moolre has no more {NET_NAMES[addNet]} packages to add.</p>}
+          {fresh.length > 0 && (
+            <>
+              <button
+                onClick={() => setTicks(ticks.length === fresh.length ? [] : fresh.map((b) => b.bundle))}
+                className="py-1 text-xs font-bold text-gold underline"
+              >
+                {ticks.length === fresh.length ? "Untick all" : "Tick all " + fresh.length}
+              </button>
+              <div className="max-h-80 divide-y divide-line/70 overflow-y-auto rounded-xl border border-line px-3">
+                {fresh.map((b) => (
+                  <label key={b.bundle} className="flex items-center gap-3 py-2.5 text-sm">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 shrink-0"
+                      checked={ticks.includes(b.bundle)}
+                      onChange={(e) => setTicks(e.target.checked ? [...ticks, b.bundle] : ticks.filter((t) => t !== b.bundle))}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-bold text-ink">{b.data}</span>
+                      <span className="block text-[11px] text-ink/60">{[b.category, b.validity].filter(Boolean).join(", ")}</span>
+                    </span>
+                    <span className="font-bold text-ink">{CED} {f2(b.price)}</span>
+                  </label>
+                ))}
+              </div>
+              <button
+                disabled={!!busy || ticks.length === 0}
+                onClick={() => void addTicked()}
+                className="mt-3 w-full rounded-pill bg-gold px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {busy === "add" ? "Adding..." : "Put " + ticks.length + " on sale"}
+              </button>
+            </>
+          )}
+        </div>
       )}
 
       <button onClick={() => setOpen(!open)} className="mt-3 text-xs font-bold text-gold underline">

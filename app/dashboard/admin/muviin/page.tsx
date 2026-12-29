@@ -389,9 +389,11 @@ export default function InstantDataAdminPage() {
                     </button>
                   </div>
                   <p className="text-[11px] text-ink/55">
-                    Muviin bundle {l.bundle} {l.bundle_type || ""} (#{l.bundle_id}) | Muviin price {CED} {f2(l.cost)}
+                    {Number(l.bundle_id) === 0
+                      ? "Moolre bundle " + l.bundle + ". Customer pays " + CED + " " + f2(l.price) + ", vendor earns " + CED + " " + f2(l.vendor_profit) + ". The price follows Moolre."
+                      : "Muviin bundle " + l.bundle + " " + (l.bundle_type || "") + " (#" + l.bundle_id + ") | Muviin price " + CED + " " + f2(l.cost)}
                   </p>
-                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <div className={"mt-2 flex-wrap items-end gap-2 " + (Number(l.bundle_id) === 0 ? "hidden" : "flex")}>
                     <label className="text-[10px] text-ink/50">
                       Customer price
                       <input

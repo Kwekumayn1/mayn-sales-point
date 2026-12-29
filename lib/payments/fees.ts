@@ -69,14 +69,15 @@ export function customerOrderFee(price: number, s: FeeSettings): number {
 }
 
 // Instant Data sold at Moolre's exact price carries no service charge (and no payment SMS).
-// True only while Instant Data goes through Moolre and the item is an Instant Data package.
+// True for Moolre-only packages always, and for the others while Instant Data goes through Moolre.
 export async function exactPriceItem(admin: any, variantId: any): Promise<boolean> {
   if (!variantId) return false;
   try {
+    const { data: b } = await admin.from("muviin_bundles").select("variant_id, bundle_id").eq("variant_id", variantId).maybeSingle();
+    if (!b) return false;
+    if (Number(b.bundle_id) === 0) return true;
     const { data: s } = await admin.from("msp_settings").select("value").eq("key", "instant_supplier").maybeSingle();
-    if (!s || s.value !== "moolre") return false;
-    const { data: b } = await admin.from("muviin_bundles").select("variant_id").eq("variant_id", variantId).maybeSingle();
-    return !!b;
+    return !!s && s.value === "moolre";
   } catch {
     return false;
   }

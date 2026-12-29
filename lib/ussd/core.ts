@@ -264,7 +264,7 @@ export async function renderPackages(admin: any, data: any, page: number) {
       .map((i) => ({
         ...i,
         // MB is shown as MiB (like GiB), since the gateway rejects data words
-        label: i.label.replace(word, "").replace(tags, "").replace(/(\d)\s*MB\b/gi, "$1MiB").replace(/\s{2,}/g, " ").trim(),
+        label: i.label.replace(word, "").replace(tags, "").replace(/(\d)\s*MB\b/gi, "$1MiB").replace(/(\d+)\s*(day|hour)s?\b/gi, (_m, n, u) => n + u[0].toLowerCase()).replace(/\s{2,}/g, " ").trim(),
       }));
   }
   if (items.length === 0) return null;
