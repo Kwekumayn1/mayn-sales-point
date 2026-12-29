@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { matchBundle, moolreBundles, moolreSalesMissing, networkKey } from "@/lib/suppliers/moolre-sales";
+import { matchBundle, moolreBundles, moolreSalesMissing, networkKey, refreshMoolrePrices } from "@/lib/suppliers/moolre-sales";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -49,11 +49,13 @@ export async function POST(request: Request) {
   const action = String(body.action || "");
 
   if (action === "status") {
-    const { data: s } = await admin.from("msp_settings").select("key, value").in("key", Object.values(KEYS));
+    const { data: s } = await admin.from("msp_settings").select("key, value").in("key", [...Object.values(KEYS), "moolre_vendor_percent"]);
+    const pct = Number((((s || []) as any[]).find((r) => r.key === "moolre_vendor_percent") || {}).value);
     const get = (k: string) => (((s || []) as any[]).find((r) => r.key === k) || {}).value === "moolre" ? "moolre" : "muviin";
     return NextResponse.json({
       airtime: get(KEYS.airtime),
       instant: get(KEYS.instant),
+      vendorPercent: Number.isFinite(pct) ? pct : 1,
       missing: moolreSalesMissing(),
       packages: await packages(admin),
     });
@@ -106,6 +108,26 @@ export async function POST(request: Request) {
     }
     const { error } = await admin.from("muviin_bundles").update(upd).eq("variant_id", id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const { data: now } = await admin.from("msp_settings").select("value").eq("key", KEYS.instant).maybeSingle();
+    if (now && now.value === "moolre") await admin.rpc("instant_apply", { p_to: "moolre" });
+    return NextResponse.json({ ok: true });
+  }
+
+  // The vendor's share of each Moolre sale, taken from Moolre's 5% discount
+  if (action === "percent") {
+    const n = Number(body.percent);
+    if (!Number.isFinite(n) || n < 0 || n > 4) return NextResponse.json({ error: "Enter a share from 0 to 4 percent." }, { status: 400 });
+    const v = String(Math.round(n * 100) / 100);
+    const { data: rows } = await admin.from("msp_settings").select("key, value").in("key", Object.values(KEYS));
+    const uses = (k: string) => ((rows || []) as any[]).some((x) => x.key === k && x.value === "moolre");
+    const save = [{ key: "moolre_vendor_percent", value: v }];
+    if (uses(KEYS.airtime)) save.push({ key: "airtime_vendor_percent", value: v });
+    const { error } = await admin.from("msp_settings").upsert(save, { onConflict: "key" });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (uses(KEYS.instant)) {
+      const { error: e } = await admin.rpc("instant_apply", { p_to: "moolre" });
+      if (e) return NextResponse.json({ error: e.message }, { status: 500 });
+    }
     return NextResponse.json({ ok: true });
   }
 
@@ -117,18 +139,26 @@ export async function POST(request: Request) {
       // Never switch to something that cannot deliver
       const r = await moolreBundles();
       if (!r.ok) return NextResponse.json({ error: "Moolre is not ready: " + r.message }, { status: 400 });
-      if (body.what === "instant") {
-        const bad = (await packages(admin)).filter(
-          (p: any) =>
-            p.active && !r.bundles.some((b) => b.bundle === p.moolre_bundle && b.network === networkKey(p.network))
-        );
-        if (bad.length) {
-          return NextResponse.json(
-            { error: "Link these packages first, or turn them off below: " + bad.map((p: any) => p.name).join(", ") + "." },
-            { status: 400 }
-          );
-        }
-      }
+      if (body.what === "instant") await refreshMoolrePrices(admin, r.bundles);
+    }
+    // Instant Data: the supplier and the prices change together, or not at all
+    if (body.what === "instant") {
+      const { data: done, error: e } = await admin.rpc("instant_apply", { p_to: to });
+      if (e) return NextResponse.json({ error: e.message }, { status: 500 });
+      return NextResponse.json({ ok: true, off: (done && done.off) || [] });
+    }
+    // Airtime: the vendor's share comes out of the supplier's discount, so it changes with the supplier
+    const { data: rows } = await admin
+      .from("msp_settings")
+      .select("key, value")
+      .in("key", ["airtime_supplier", "airtime_vendor_percent", "airtime_percent_muviin", "moolre_vendor_percent"]);
+    const val = (k: string) => String((((rows || []) as any[]).find((x) => x.key === k) || {}).value || "");
+    if (val("airtime_supplier") !== to) {
+      const next = to === "moolre" ? val("moolre_vendor_percent") || "1" : val("airtime_percent_muviin") || val("airtime_vendor_percent");
+      const save = [{ key: "airtime_vendor_percent", value: next }];
+      if (to === "moolre") save.push({ key: "airtime_percent_muviin", value: val("airtime_vendor_percent") || "0" });
+      const { error: e } = await admin.from("msp_settings").upsert(save, { onConflict: "key" });
+      if (e) return NextResponse.json({ error: e.message }, { status: 500 });
     }
     const { error } = await admin.from("msp_settings").upsert({ key, value: to }, { onConflict: "key" });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

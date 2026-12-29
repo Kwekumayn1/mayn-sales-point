@@ -161,6 +161,25 @@ export async function moolreBundles(): Promise<{ ok: true; bundles: MoolreBundle
   return { ok: true, bundles };
 }
 
+// Saves Moolre's current price on every linked package. A bundle Moolre no longer sells gets no price,
+// so instant_apply() switches that package off. Returns true when something changed.
+export async function refreshMoolrePrices(admin: any, list: MoolreBundle[]): Promise<boolean> {
+  if (!list.some((b) => b.network === "mtn" && b.price > 0)) return false; // an empty list is a fault, not news
+  const { data } = await admin
+    .from("muviin_bundles")
+    .select("variant_id, network, moolre_bundle, moolre_price")
+    .not("moolre_bundle", "is", null);
+  let changed = false;
+  for (const p of (data || []) as any[]) {
+    const b = list.find((x) => x.bundle === p.moolre_bundle && x.network === networkKey(p.network));
+    const price = b && b.price > 0 ? b.price : null;
+    if ((p.moolre_price === null ? null : Number(p.moolre_price)) === price) continue;
+    await admin.from("muviin_bundles").update({ moolre_price: price }).eq("variant_id", p.variant_id);
+    changed = true;
+  }
+  return changed;
+}
+
 // "8.48GB" -> 8683.5, "406.89MB" -> 406.89
 export function sizeMb(name: any): number {
   const m = String(name || "").match(/(\d+(?:\.\d+)?)\s*(g|m)i?b/i);

@@ -68,6 +68,20 @@ export function customerOrderFee(price: number, s: FeeSettings): number {
   return round2(s.orderFee + percentCharge(price, s));
 }
 
+// Instant Data sold at Moolre's exact price carries no service charge (and no payment SMS).
+// True only while Instant Data goes through Moolre and the item is an Instant Data package.
+export async function exactPriceItem(admin: any, variantId: any): Promise<boolean> {
+  if (!variantId) return false;
+  try {
+    const { data: s } = await admin.from("msp_settings").select("value").eq("key", "instant_supplier").maybeSingle();
+    if (!s || s.value !== "moolre") return false;
+    const { data: b } = await admin.from("muviin_bundles").select("variant_id").eq("variant_id", variantId).maybeSingle();
+    return !!b;
+  } catch {
+    return false;
+  }
+}
+
 // The fee on a MoMo purchase of USSD sessions
 export function sessionMomoFee(price: number, s: FeeSettings): number {
   return round2((Number(price) * s.sessionMomoPercent) / 100);

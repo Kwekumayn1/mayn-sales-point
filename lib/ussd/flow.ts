@@ -11,7 +11,7 @@ import {
 } from "@/lib/ussd/core";
 import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
 import { requestMoolrePrompt, channelForNumber } from "@/lib/payments/moolre-prompt";
-import { customerOrderFee, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { customerOrderFee, exactPriceItem, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
 import {
   MTN_CHANNEL,
   WAIT_TEXT,
@@ -240,6 +240,12 @@ async function placeOrder(
     state: "otp",
     data: { ...data, pending, deferred: true, last: WAIT_TEXT },
   };
+}
+
+// The hidden service charge for the chosen item
+async function itemFee(admin: any, item: any): Promise<number> {
+  if (item && item.kind === "variant" && item.group && (await exactPriceItem(admin, item.id))) return 0;
+  return customerOrderFee(Number(item && item.price), await getFeeSettings(admin));
 }
 
 function confirmStep(
@@ -476,7 +482,7 @@ export async function advance(
     if (n === 1) {
       const phone = localPhone(msisdn);
       if (!phone) return invalid("Could not read your number.");
-      const fee = customerOrderFee(Number(data.item && data.item.price), await getFeeSettings(admin));
+      const fee = await itemFee(admin, data.item);
       return confirmStep(show, data, phone, fee);
     }
     if (n === 2) return show("other", OTHER_TEXT, data);
@@ -489,7 +495,7 @@ export async function advance(
     // A wrong number keeps the customer on this screen to type it again.
     const phone = ghanaLocal(input);
     if (!phone) return invalid("Wrong number: " + phoneProblem(input));
-    const fee = customerOrderFee(Number(data.item && data.item.price), await getFeeSettings(admin));
+    const fee = await itemFee(admin, data.item);
     return confirmStep(show, data, phone, fee);
   }
 

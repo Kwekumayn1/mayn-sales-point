@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { autoSendOn, supplierFor, syncOne, supplierProducts } from "@/lib/suppliers/dispatch";
 import { isBalanceFailure, isRetryableFailure, neededFor, sendPaidBatch } from "@/lib/suppliers/send-batch";
 import { telecelSettings } from "@/lib/suppliers/brosoleen";
+import { moolreBundles, refreshMoolrePrices } from "@/lib/suppliers/moolre-sales";
 import { justiceBalance } from "@/lib/suppliers/justice";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +62,22 @@ async function run(request: Request) {
     .order("supplier_sent_at", { ascending: false })
     .limit(late ? 25 : 10);
   await Promise.all((telecelOpen || []).map((o: any) => syncOne(o).catch(() => null)));
+
+  // Once an hour: follow Moolre's prices while Instant Data is sold at Moolre's exact price
+  if (new Date().getUTCMinutes() === 7) {
+    try {
+      const { data: sup } = await admin.from("msp_settings").select("value").eq("key", "instant_supplier").maybeSingle();
+      if (sup && sup.value === "moolre") {
+        const r = await moolreBundles();
+        if (r.ok && (await refreshMoolrePrices(admin, r.bundles))) {
+          const { data: done, error } = await admin.rpc("instant_apply", { p_to: "moolre" });
+          console.log("Moolre prices changed, Instant Data updated", error ? error.message : JSON.stringify(done));
+        }
+      }
+    } catch (e: any) {
+      console.log("Moolre price check failed", e && e.message);
+    }
+  }
 
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });
 

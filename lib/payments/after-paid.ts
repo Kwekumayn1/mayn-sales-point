@@ -5,7 +5,7 @@ import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
 import { dispatchOrder, isMtnData } from "@/lib/suppliers/dispatch";
 import { ghanaLocal } from "@/lib/phone";
 import { sendSms } from "@/lib/sms/provider";
-import { getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
+import { exactPriceItem, getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
 import { randomInt } from "crypto";
 
 type PaidOrder = { id: string; order_number: string; unit_price: any };
@@ -112,6 +112,9 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
 
   // Airtime: no customer SMS (no service charge covers it, and its code is never needed)
   if (await isAirtimeOrder(admin, order.id)) return;
+  // Instant Data at Moolre's exact price: the same, no charge covers an SMS
+  const { data: item } = await admin.from("orders").select("variant_id").eq("id", order.id).maybeSingle();
+  if (item && (await exactPriceItem(admin, item.variant_id))) return;
 
   const claim = await admin
     .from("paid_sms_log")

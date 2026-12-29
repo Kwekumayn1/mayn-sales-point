@@ -30,13 +30,17 @@ export default function MoolreCard() {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [open, setOpen] = useState(false);
+  const [pct, setPct] = useState("");
 
   const say = (text: string, bad = false) => setMsg({ text, bad });
 
   async function load() {
     const r = await api({ action: "status" });
     if (r.error) say(r.error, true);
-    else setInfo(r);
+    else {
+      setInfo(r);
+      setPct(String(r.vendorPercent));
+    }
   }
   useEffect(() => {
     void load();
@@ -77,11 +81,31 @@ export default function MoolreCard() {
   async function setTo(what: "airtime" | "instant", to: "muviin" | "moolre") {
     const label = what === "airtime" ? "Airtime" : "Instant Data";
     const who = to === "moolre" ? "Moolre" : "Muviin";
-    if (!window.confirm("Send new " + label + " orders through " + who + "? They are paid from your " + who + " wallet.")) return;
+    const extra =
+      what === "instant"
+        ? to === "moolre"
+          ? " Customers will pay Moolre's exact price with no added charges, and vendors earn " + info.vendorPercent + "%. Packages without a Moolre link are switched off."
+          : " Your earlier prices and charges come back."
+        : to === "moolre"
+        ? " Vendors earn " + info.vendorPercent + "%."
+        : "";
+    if (!window.confirm("Send new " + label + " orders through " + who + "? They are paid from your " + who + " wallet." + extra)) return;
     setBusy(what);
     const r = await api({ action: "set", what, to });
     setBusy("");
-    say(r.error || label + " orders now go through " + who + ".", !!r.error);
+    say(
+      r.error ||
+        label + " orders now go through " + who + "." + (r.off && r.off.length ? " Switched off (no Moolre link): " + r.off.join(", ") + "." : ""),
+      !!r.error
+    );
+    await load();
+  }
+
+  async function savePct() {
+    setBusy("pct");
+    const r = await api({ action: "percent", percent: pct });
+    setBusy("");
+    say(r.error || "Vendor share saved.", !!r.error);
     await load();
   }
 
@@ -115,6 +139,22 @@ export default function MoolreCard() {
         {row("instant", "Instant Data")}
       </div>
 
+      <div className="mt-3 flex items-end gap-2">
+        <label className="flex-1 text-xs font-bold text-ink">
+          Vendor share on Moolre sales (%)
+          <input
+            inputMode="decimal"
+            value={pct}
+            onChange={(e) => setPct(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-line p-2 text-sm"
+          />
+        </label>
+        <button disabled={!!busy} onClick={savePct} className="rounded-pill bg-white px-4 py-2 text-sm font-bold ring-1 ring-line disabled:opacity-50">
+          Save
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] text-ink/55">Moolre gives you 5% off. Vendors get this share and you keep the rest.</p>
+
       {info.missing && (
         <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">Moolre is not ready: {info.missing}</p>
       )}
@@ -140,7 +180,7 @@ export default function MoolreCard() {
         <div className="mt-2 divide-y divide-line/70">
           {info.packages.map((p: any) => {
             const choices = bundles.filter((b) => b.network === netOf(p.network)).sort((a, b) => a.price - b.price);
-            const left = p.moolre_price === null ? null : Number(p.price) - Number(p.vendor_profit) - Number(p.moolre_price);
+            const mp = p.moolre_price === null ? null : Number(p.moolre_price);
             return (
               <div key={p.variant_id} className={"py-2.5 text-sm " + (p.active ? "" : "opacity-60")}>
                 <p className="font-bold text-ink">
@@ -148,10 +188,9 @@ export default function MoolreCard() {
                 </p>
                 <p className={"text-xs " + (p.moolre_bundle ? "text-ink/70" : "font-bold text-red-700")}>
                   {p.moolre_bundle
-                    ? "Moolre: " + p.moolre_data + " at " + CED + " " + f2(p.moolre_price) + ". You keep " + CED + " " + f2(left) + " before Moolre's discount."
+                    ? "Moolre: " + p.moolre_data + ". Customer pays " + CED + " " + f2(mp) + ", vendor earns " + CED + " " + f2((Number(mp) * info.vendorPercent) / 100) + ", you get " + CED + " " + f2((Number(mp) * (5 - info.vendorPercent)) / 100) + " before charges."
                     : "Not linked"}
                 </p>
-                {left !== null && left < 0 && <p className="text-xs font-bold text-red-700">You would lose money on this one.</p>}
                 {choices.length > 0 && (
                   <select
                     aria-label={"Moolre bundle for " + p.name}

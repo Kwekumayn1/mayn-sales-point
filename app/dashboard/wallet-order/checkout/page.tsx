@@ -19,7 +19,8 @@ export default function WalletCheckoutPage() {
   const [variant, setVariant] = useState<any>(null);
   const [fields, setFields] = useState<any[]>([]);
   const [cost, setCost] = useState(0);
-  const [fee, setFee] = useState(0); // Buy for Customer service charge (from the purchase wallet)
+  const [baseFee, setFee] = useState(0); // Buy for Customer service charge (from the purchase wallet)
+  const [instantExact, setInstantExact] = useState(false);
   const [balance, setBalance] = useState(0);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -30,7 +31,10 @@ export default function WalletCheckoutPage() {
   useEffect(() => {
     fetch("/api/checkout/initiate", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j: any) => setFee(Number(j && j.wallet_order_fee) || 0))
+      .then((j: any) => {
+        setFee(Number(j && j.wallet_order_fee) || 0);
+        setInstantExact(!!(j && j.instant_exact));
+      })
       .catch(() => setFee(0));
   }, []);
 
@@ -83,6 +87,8 @@ export default function WalletCheckoutPage() {
     const v = String(values[f.id] ?? "").trim();
     return isPhoneField(f.label, f.field_type) && (v !== "" || f.is_required) && !ghanaLocal(v);
   });
+  // No charge on Instant Data while it is sold at the exact price
+  const fee = instantExact && /instant data/i.test(String(product && product.name)) ? 0 : baseFee;
   const short = cost + fee > balance + 0.0001;
   const itemLabel = product ? product.name + (variant ? " — " + variant.name : "") : "";
 

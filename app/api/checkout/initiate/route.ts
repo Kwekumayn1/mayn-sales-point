@@ -2,15 +2,21 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
-import { customerOrderFee, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { customerOrderFee, exactPriceItem, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
 import { isPhoneField, ghanaLocal, phoneProblem } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
 // The checkout page asks for the service fee so it can show the total
 export async function GET() {
-  const s = await getFeeSettings(createAdminClient());
-  return NextResponse.json({ order_fee: s.orderFee, wallet_order_fee: s.walletOrderFee });
+  const admin: any = createAdminClient();
+  const s = await getFeeSettings(admin);
+  const { data: sup } = await admin.from("msp_settings").select("value").eq("key", "instant_supplier").maybeSingle();
+  return NextResponse.json({
+    order_fee: s.orderFee,
+    wallet_order_fee: s.walletOrderFee,
+    instant_exact: !!sup && sup.value === "moolre", // Instant Data at Moolre's exact price: no charges
+  });
 }
 
 export async function POST(request: Request) {
@@ -69,7 +75,7 @@ export async function POST(request: Request) {
 
     // Service fee on top of the price. If it cannot be saved, it is not charged.
     const admin: any = createAdminClient();
-    let fee = customerOrderFee(price, await getFeeSettings(admin));
+    let fee = (await exactPriceItem(admin, variantId)) ? 0 : customerOrderFee(price, await getFeeSettings(admin));
     if (fee > 0 && !(await recordOrderFee(admin, orderNumber, fee))) fee = 0;
     const amount: number = round2(price + fee);
 
