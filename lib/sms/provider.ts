@@ -1,7 +1,9 @@
 // SMS sending. Which provider goes first is chosen by the admin
 // (table sms_settings, edited on the SMS provider admin page).
 
+import { randomUUID } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { trackSms } from "@/lib/sms/delivery";
 
 const MOOLRE_URL = "https://api.moolre.com/open/sms/send";
 const MAYNDATA_URL = "https://src-sms.muviin.co/api/v1/sms/send";
@@ -101,6 +103,8 @@ function moolreProblem(message: string): string {
 // Moolre
 // ---------------------------------------------------------------
 async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreAttempt> {
+  // Every message gets its own new reference, so Moolre can be asked later if it was delivered
+  const refs = items.map(() => randomUUID());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   let text = "";
@@ -115,9 +119,10 @@ async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreA
       body: JSON.stringify({
         type: 1,
         senderid: process.env.MOOLRE_SMS_SENDER,
-        messages: items.map((i) => ({
+        messages: items.map((i, n) => ({
           recipient: toLocal(i.recipient),
           message,
+          ref: refs[n],
         })),
       }),
       signal: controller.signal,
@@ -138,7 +143,10 @@ async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreA
     json = null;
   }
   if (!json) return { kind: "uncertain" };
-  if (String(json.status) === "1") return { kind: "ok" };
+  if (String(json.status) === "1") {
+    await trackSms(items.map((i, n) => ({ ref: refs[n], label: i.ref, phone: i.recipient })));
+    return { kind: "ok" };
+  }
 
   const msg = Array.isArray(json.message)
     ? json.message.join(" ")

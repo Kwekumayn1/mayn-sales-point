@@ -5,6 +5,7 @@ import { isBalanceFailure, isRetryableFailure, neededFor, sendPaidBatch } from "
 import { telecelSettings } from "@/lib/suppliers/brosoleen";
 import { moolreBundles, refreshMoolrePrices } from "@/lib/suppliers/moolre-sales";
 import { autoSwitchToMoolre } from "@/lib/suppliers/moolre-switch";
+import { checkDeliveries } from "@/lib/sms/delivery";
 import { justiceBalance } from "@/lib/suppliers/justice";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +81,16 @@ async function run(request: Request) {
     } catch (e: any) {
       console.log("Moolre price check failed", e && e.message);
     }
+  }
+
+  // Did the SMS really reach the phones? (read-only at Moolre)
+  try {
+    await checkDeliveries(admin);
+    if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() === 11) {
+      await admin.from("sms_delivery").delete().lt("created_at", new Date(Date.now() - 30 * 86400000).toISOString());
+    }
+  } catch (e: any) {
+    console.log("sms delivery check failed", e && e.message);
   }
 
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });
