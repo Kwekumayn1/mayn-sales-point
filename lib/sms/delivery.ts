@@ -60,7 +60,7 @@ export async function checkDeliveries(admin: any, all = false): Promise<number> 
       const f = byRef[r.ref];
       const checks = Number(r.checks || 0) + 1;
       const old = now - Date.parse(r.created_at) > 2 * 86400000;
-      const final = !!f && Number(f.status) === 3;
+      const final = !!f && Number(f.status) >= 2;
       const wait = checks < 5 ? 1 : checks < 12 ? 10 : 180; // minutes
       const save: any = {
         checks,

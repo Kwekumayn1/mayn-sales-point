@@ -19,7 +19,8 @@ function result(r: any): { text: string; tone: string } {
       ? { text: "Moolre has no answer yet", tone: "text-amber-800" }
       : { text: "Not checked yet", tone: "text-ink/60" };
   }
-  if (Number(r.status) === 3) return { text: "Delivered", tone: "text-green-800" };
+  // Seen in real use: 1 = still on the way, 2 = reached the phone
+  if (Number(r.status) === 2) return { text: "Delivered", tone: "text-green-800" };
   if (!Number(r.delivered)) return { text: "Sent, not delivered yet", tone: "text-amber-800" };
   return { text: "Moolre status " + r.status, tone: "text-amber-800" };
 }
