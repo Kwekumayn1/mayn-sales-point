@@ -302,7 +302,9 @@ export async function sendSms(
   message: string,
   ref: string
 ): Promise<boolean> {
-  const r = await sendBatch([{ recipient: phone, ref }], message, 1);
+  // Networks silently block an SMS that names MTN, so the word never leaves in our own messages
+  const text = message.replace(/\bMTN\b\s*/gi, "").replace(/ {2,}/g, " ").trim();
+  const r = await sendBatch([{ recipient: phone, ref }], text, 1);
   return r.ok && r.sent > 0;
 }
 

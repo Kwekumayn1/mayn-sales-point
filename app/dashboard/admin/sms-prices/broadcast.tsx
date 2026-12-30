@@ -278,6 +278,12 @@ export default function VendorBroadcast() {
               : ""}
         </p>
 
+        {/\bmtn\b/i.test(message) && (
+          <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+            This message says MTN. Networks often block such SMS without telling us. Remove the word before you send.
+          </p>
+        )}
+
         <div className="mt-4 grid gap-2 sm:grid-cols-3">
           <input
             className={input + " sm:col-span-2"}

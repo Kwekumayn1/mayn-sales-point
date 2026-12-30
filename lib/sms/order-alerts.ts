@@ -53,14 +53,15 @@ function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   });
 }
 
-// "MTN 5GB", "AT BigTime 10GB", "ATishare 2GB"
+// "5GB", "Telecel 5GB", "AT BigTime 10GB", "ATishare 2GB". MTN is never named: networks block such SMS.
 function packLabel(productName: any, variantName: any): string {
   const p = String(productName || "");
-  let net = "ATishare";
-  if (/mtn/i.test(p)) net = "MTN";
-  else if (/big\s*time/i.test(p)) net = "AT BigTime";
+  let net = "";
+  if (/big\s*time/i.test(p)) net = "AT BigTime ";
+  else if (/telecel|vodafone/i.test(p)) net = "Telecel ";
+  else if (!/mtn|^airtime/i.test(p)) net = "ATishare ";
   const size = parseSizeGb(variantName) || parseSizeGb(p);
-  return size ? net + " " + size + "GB" : net;
+  return size ? net + size + "GB" : net.trim();
 }
 
 // Builds the text and keeps it within one SMS (160 characters).
