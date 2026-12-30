@@ -6,7 +6,7 @@ import { telecelSettings } from "@/lib/suppliers/brosoleen";
 // Only these failures are re-sent in bulk; wrong numbers, unavailable packages and
 // unclear answers stay for the admin to check.
 const BALANCE_RE =
-  /insufficient|not (have |having )?(a )?(sufficient|enough) (balance|fund|credit|money)|low (balance|wallet|fund)|wallet balance|balance (is )?(too )?low|top ?up your|available:\s*-?[\d.]/i;
+  /insufficient|not (have |having )?(a )?(sufficient|enough) (\w+ )?(balance|fund|credit|money)|low (balance|wallet|fund)|wallet balance|balance (is )?(too )?low|top ?up your|available:\s*-?[\d.]/i;
 export function isBalanceFailure(msg: any): boolean {
   return BALANCE_RE.test(String(msg || ""));
 }
@@ -72,22 +72,28 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
   const telecelOn = (await telecelSettings(admin)).on;
 
   // 2 + 3. What to send, oldest first
-  const { data: unsent } = await admin
+  const { data: unsent, error: unsentErr } = await admin
     .from("orders")
-    .select("id, order_number, product_name, unit_price, quantity, created_at")
+    .select("id, order_number, product_name, unit_price, created_at")
     .eq("status", "paid")
     .is("supplier_status", null)
     .or(supplierProducts(telecelOn))
     .order("created_at", { ascending: true })
     .limit(200);
-  const { data: failedRows } = await admin
+  const { data: failedRows, error: failedErr } = await admin
     .from("orders")
-    .select("id, order_number, product_name, unit_price, quantity, supplier_message, created_at")
+    .select("id, order_number, product_name, unit_price, supplier_message, created_at")
     .eq("status", "paid")
     .eq("supplier_status", "failed")
     .is("supplier_order_id", null)
     .order("created_at", { ascending: true })
     .limit(200);
+  // Never stay silent when the orders cannot be read
+  if (unsentErr || failedErr) {
+    const why = String((unsentErr || failedErr).message || "unknown");
+    console.error("send batch: orders could not be read:", why);
+    out.check.push("Orders could not be read: " + why);
+  }
   const retryable = (failedRows || []).filter(
     (o: any) =>
       isRetryableFailure(o.supplier_message) &&
@@ -107,7 +113,7 @@ export async function sendPaidBatch(opts?: { timeMs?: number; max?: number; hold
     // Airtime and each Instant Data product can have different suppliers, so one running low must not hold the others
     const base = supplierFor(o.product_name);
     const sup = base === "muviin" ? base + ":" + o.product_name : base;
-    const price = base === "muviin" ? Number(o.unit_price || 0) * Number(o.quantity || 1) : 0;
+    const price = base === "muviin" ? Number(o.unit_price || 0) : 0;
     if (done >= max || Date.now() - started > timeMs || (sup && outOfFunds.has(sup) && price >= Number(outOfFunds.get(sup)))) {
       out.left++;
       continue;
