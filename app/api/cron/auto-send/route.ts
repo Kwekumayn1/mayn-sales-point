@@ -6,6 +6,7 @@ import { telecelSettings } from "@/lib/suppliers/brosoleen";
 import { moolreBundles, refreshMoolrePrices } from "@/lib/suppliers/moolre-sales";
 import { autoSwitchToMoolre } from "@/lib/suppliers/moolre-switch";
 import { checkDeliveries } from "@/lib/sms/delivery";
+import { sendResendQueue } from "@/lib/payments/after-paid";
 import { justiceBalance } from "@/lib/suppliers/justice";
 
 export const dynamic = "force-dynamic";
@@ -91,6 +92,13 @@ async function run(request: Request) {
     }
   } catch (e: any) {
     console.log("sms delivery check failed", e && e.message);
+  }
+
+  // Customers whose "1 January" SMS was blocked get it again (does nothing when none is queued)
+  try {
+    await sendResendQueue(admin);
+  } catch (e: any) {
+    console.log("sms resend failed", e && e.message);
   }
 
   if (!(await autoSendOn(admin))) return NextResponse.json({ ok: true, skipped: "Auto-send is off." });

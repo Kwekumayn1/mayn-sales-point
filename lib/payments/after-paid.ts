@@ -5,6 +5,7 @@ import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
 import { dispatchOrder, isMtnData } from "@/lib/suppliers/dispatch";
 import { ghanaLocal } from "@/lib/phone";
 import { sendSms } from "@/lib/sms/provider";
+import { moolreSmsBalance } from "@/lib/sms/moolre-balance";
 import { exactPriceItem, getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
 import { randomInt } from "crypto";
 
@@ -149,6 +150,51 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   // The code is only required later if the customer really received it
   if (code && ok) await admin.from("order_codes").update({ sms_sent: true }).eq("order_number", order.order_number);
   console.log("paid SMS", order.order_number, ok ? "sent" : "not sent");
+}
+
+// One-time resend of the "served from 1 Jan" SMS to customers whose first one was blocked by the
+// network (table sms_resend, state "queued"). Every order is claimed before sending, so nobody can
+// get it twice; one that fails is left as "failed" and never retried by itself.
+export async function sendResendQueue(admin: any, max = 25, timeMs = 12000): Promise<number> {
+  const { data } = await admin.from("sms_resend").select("order_number, phone").eq("state", "queued").order("order_number").limit(max);
+  const rows: any[] = data || [];
+  if (!rows.length) return 0;
+  const { data: t } = await admin.from("msp_settings").select("value").eq("key", "sms_resend_text").maybeSingle();
+  const wording = String((t && t.value) || "");
+  if (!wording) return 0;
+  const bal = await moolreSmsBalance();
+  if (bal.ok && Number(bal.balance) < rows.length) {
+    console.log("sms resend waiting: SMS credit is", bal.balance);
+    return 0;
+  }
+  const started = Date.now();
+  let sent = 0;
+  const one = async (r: any) => {
+    const done = (state: string, note = "") =>
+      admin.from("sms_resend").update({ state, note, done_at: new Date().toISOString() }).eq("order_number", r.order_number);
+    const { data: mine } = await admin
+      .from("sms_resend")
+      .update({ state: "sending" })
+      .eq("order_number", r.order_number)
+      .eq("state", "queued")
+      .select("order_number");
+    if (!mine || !mine.length) return;
+    const { data: o } = await admin.from("orders").select("id, status").eq("order_number", r.order_number).maybeSingle();
+    if (!o || (o.status !== "paid" && o.status !== "processed")) return void (await done("skipped", "order is no longer waiting"));
+    // Its own wording (msp_settings sms_resend_text), but only while the notice is still true
+    const notice = (await mtnNoticeText(admin, o.id)) ? wording : "";
+    if (!notice) return void (await done("skipped", "notice has ended"));
+    const code = await orderCode(admin, r.order_number);
+    if (!code) return void (await done("failed", "no code"));
+    const vendor = await vendorPhoneOf(admin, o.id);
+    const text = notice.split("{vendor_phone}").join(ghanaLocal(vendor) || vendor || "your vendor").split("{code}").join(code);
+    const ok = await withTimeout(sendSms("233" + String(r.phone).slice(1), text, "paid-" + r.order_number), 8000, false);
+    await done(ok ? "sent" : "failed", ok ? "" : "not confirmed by Moolre");
+    if (ok) sent++;
+  };
+  for (let i = 0; i < rows.length && Date.now() - started < timeMs; i += 5) await Promise.all(rows.slice(i, i + 5).map(one));
+  console.log("sms resend", sent, "sent of", rows.length);
+  return sent;
 }
 
 export async function afterOrderPaid(admin: any, order: PaidOrder, callbackPayer?: string) {
