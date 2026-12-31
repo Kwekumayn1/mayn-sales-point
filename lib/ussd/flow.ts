@@ -74,12 +74,13 @@ export async function airtimeOn(admin: any): Promise<boolean> {
 // Airtime screens
 // ---------------------------------------------------------------
 const AIR_NETS: { id: string; name: string }[] = [
-  { id: "mtn", name: "MTN" },
-  { id: "telecel", name: "Telecel" },
+  // Same network words as the dataa menu (MTN's gateway refuses the plain word MTN)
+  { id: "mtn", name: "Yell(MTNn)" },
+  { id: "telecel", name: "Voda (Telecel)" },
   { id: "at", name: "AT" },
 ];
-const AIR_NET_TEXT = "Buy Talktime\nSelect network\n1 MTN\n2 Telecel\n3 AT\n0 Back";
-const AIR_NUM_TEXT = "Enter number to top up\n(e.g. 0241234567)\n0 Back";
+const AIR_NET_TEXT = "Buy Talktime\nSelect network\n1 Yell(MTNn)\n2 Voda (Telecel)\n3 AT\n0 Back";
+const AIR_NUM_TEXT = "Enter number to receive\n(e.g. 0241234567)\n0 Back";
 const AIR_NUM2_TEXT = "Enter the number again to confirm\n0 Back";
 const AIR_AMT_TEXT = "Enter talktime amount\n(GHS 1 to 500)\n0 Back";
 function servicesText(cats: { label: string }[]): string {

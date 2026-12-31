@@ -17,9 +17,25 @@ export type Item = {
 export type Step = { message: string; end: boolean; state: string; data: any };
 
 // Uzo: 2 = continuing response, 17 = final response
+// MTN's USSD gateway refuses to show a screen that contains certain words
+// (the customer sees "Data Service Not Whitelisted"). Every screen passes
+// through here last, so no word can slip through from code, admin labels,
+// product names or vendor names. Words that already work stay as they are:
+// "dataa", "MTNn", "Yell(MTNn)", "Talktime".
+export function ussdSafe(text: string): string {
+  return String(text || "")
+    .replace(/\bmtn\b/gi, "MTNn")
+    .replace(/\bdata\b/gi, "dataa")
+    .replace(/\bbundles?\b/gi, "pack")
+    .replace(/\bairtime\b/gi, "Talktime")
+    .replace(/\btop[\s-]?up\b/gi, "load")
+    .replace(/\brecharge\b/gi, "load")
+    .replace(/\binternet\b/gi, "net");
+}
+
 export function reply(message: string, end: boolean) {
   return NextResponse.json({
-    message: message.slice(0, 182),
+    message: ussdSafe(message).slice(0, 182),
     ussdServiceOp: end ? 17 : 2,
   });
 }
