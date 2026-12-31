@@ -5,6 +5,7 @@ import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
 import { dispatchOrder, isMtnData } from "@/lib/suppliers/dispatch";
 import { ghanaLocal } from "@/lib/phone";
 import { sendSms } from "@/lib/sms/provider";
+import { paidWhatsapp } from "@/lib/whatsapp/moolre";
 import { moolreSmsBalance } from "@/lib/sms/moolre-balance";
 import { exactPriceItem, getFeeSettings, orderTotalDue } from "@/lib/payments/fees";
 import { randomInt } from "crypto";
@@ -150,6 +151,7 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   // The code is only required later if the customer really received it
   if (code && ok) await admin.from("order_codes").update({ sms_sent: true }).eq("order_number", order.order_number);
   console.log("paid SMS", order.order_number, ok ? "sent" : "not sent");
+  await withTimeout(paidWhatsapp(admin, payer, order.order_number, ghanaLocal(vendorPhone) || vendorPhone, code || ""), 10000, undefined);
 }
 
 // One-time resend of the "served from 1 Jan" SMS to customers whose first one was blocked by the
