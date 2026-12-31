@@ -80,6 +80,7 @@ const AIR_NETS: { id: string; name: string }[] = [
   { id: "at", name: "AT" },
 ];
 const AIR_NET_TEXT = "Buy Talktime\nSelect network\n1 Yell(MTNn)\n2 Voda (Telecel)\n3 AT\n0 Back";
+const AIR_RCP_TEXT = "Recipient\n1 Myself\n2 Other Number\n0 Back";
 const AIR_NUM_TEXT = "Enter number to receive\n(e.g. 0241234567)\n0 Back";
 const AIR_NUM2_TEXT = "Enter the number again to confirm\n0 Back";
 const AIR_AMT_TEXT = "Enter talktime amount\n(GHS 1 to 500)\n0 Back";
@@ -370,14 +371,26 @@ export async function advance(
   if (state === "air_net") {
     if (n === 0) return show("menu", menuText(data.vendorName, data.airOn), data);
     if (n >= 1 && n <= AIR_NETS.length) {
-      return show("air_num", AIR_NUM_TEXT, { ...data, airNet: AIR_NETS[n - 1].id, airNetName: AIR_NETS[n - 1].name });
+      return show("air_rcp", AIR_RCP_TEXT, { ...data, airNet: AIR_NETS[n - 1].id, airNetName: AIR_NETS[n - 1].name });
     }
     return invalid();
   }
 
-  // Airtime 2: the number
+  // Airtime 2: Myself (the number dialing) or another number
+  if (state === "air_rcp") {
+    if (n === 0) return show("air_net", AIR_NET_TEXT, data);
+    if (n === 1) {
+      const self = ghanaLocal(msisdn);
+      if (!self) return invalid("Could not read your number. Choose Other Number.");
+      return show("air_amt", AIR_AMT_TEXT, { ...data, airPhone: self, airSelf: true });
+    }
+    if (n === 2) return show("air_num", AIR_NUM_TEXT, { ...data, airSelf: false });
+    return invalid();
+  }
+
+  // Airtime 2b: the other number
   if (state === "air_num") {
-    if (input === "0") return show("air_net", AIR_NET_TEXT, data);
+    if (input === "0") return show("air_rcp", AIR_RCP_TEXT, data);
     const phone = ghanaLocal(input);
     if (!phone) return invalid("Wrong number: " + phoneProblem(input));
     return show("air_num2", AIR_NUM2_TEXT, { ...data, airPhone: phone });
@@ -396,7 +409,7 @@ export async function advance(
 
   // Airtime 4: amount, then confirm (only the payment company's charge is added)
   if (state === "air_amt") {
-    if (input === "0") return show("air_num", AIR_NUM_TEXT, data);
+    if (input === "0") return data.airSelf ? show("air_rcp", AIR_RCP_TEXT, data) : show("air_num", AIR_NUM_TEXT, data);
     const amt = Math.round(Number(input) * 100) / 100;
     if (!/^[0-9]{1,3}(\.[0-9]{1,2})?$/.test(input) || !(amt >= 1 && amt <= 500)) {
       return invalid("Enter an amount from 1 to 500.");
