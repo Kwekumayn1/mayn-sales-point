@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import VendorBroadcast from "./broadcast";
+import CustomerAds from "./customer-ads";
 import SmsDelivery from "./delivery";
 
 type Row = { id: string; price: string; units: string; active: boolean };
@@ -252,6 +253,7 @@ export default function SmsPricesPage() {
       )}
 
       <VendorBroadcast />
+      <CustomerAds />
       <SmsDelivery />
 
       <h2 className="mt-10 font-display text-xl text-indigo">Message templates</h2>

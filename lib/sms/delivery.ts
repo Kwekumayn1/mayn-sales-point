@@ -48,7 +48,7 @@ export async function checkDeliveries(admin: any, all = false): Promise<number> 
   if (!process.env.MOOLRE_VAS_KEY) return 0;
   let q = admin.from("sms_delivery").select("ref, checks, created_at").not("next_check", "is", null);
   if (!all) q = q.lte("next_check", new Date().toISOString());
-  const { data } = await q.order("created_at", { ascending: false }).limit(100);
+  const { data } = await q.order("next_check", { ascending: true }).limit(100);
   const rows: any[] = data || [];
   if (!rows.length) return 0;
   const found = await ask(rows.map((r) => r.ref));

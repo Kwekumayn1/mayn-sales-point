@@ -6,6 +6,7 @@ import { telecelSettings } from "@/lib/suppliers/brosoleen";
 import { moolreBundles, refreshMoolrePrices } from "@/lib/suppliers/moolre-sales";
 import { autoSwitchToMoolre } from "@/lib/suppliers/moolre-switch";
 import { checkDeliveries } from "@/lib/sms/delivery";
+import { sendCustomerAds } from "@/lib/sms/customer-ads";
 import { sendResendQueue } from "@/lib/payments/after-paid";
 import { justiceBalance } from "@/lib/suppliers/justice";
 
@@ -92,6 +93,13 @@ async function run(request: Request) {
     }
   } catch (e: any) {
     console.log("sms delivery check failed", e && e.message);
+  }
+
+  // Customer ads the admin has started
+  try {
+    await sendCustomerAds(admin);
+  } catch (e: any) {
+    console.log("customer ads failed", e && e.message);
   }
 
   // Customers whose "1 January" SMS was blocked get it again (does nothing when none is queued)

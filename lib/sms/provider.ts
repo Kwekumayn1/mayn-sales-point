@@ -13,7 +13,8 @@ const GSM7_BASIC =
 
 type Mode = "moolre_first" | "mayndata_first" | "moolre_only" | "mayndata_only";
 
-export type SmsItem = { recipient: string; ref: string }; // recipient: 233XXXXXXXXX
+// recipient: 233XXXXXXXXX. message: this person's own words, when they differ from the others
+export type SmsItem = { recipient: string; ref: string; message?: string };
 export type BatchResult =
   | {
       ok: true;
@@ -121,7 +122,7 @@ async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreA
         senderid: process.env.MOOLRE_SMS_SENDER,
         messages: items.map((i, n) => ({
           recipient: toLocal(i.recipient),
-          message,
+          message: i.message ?? message,
           ref: refs[n],
         })),
       }),
@@ -206,7 +207,7 @@ async function sendViaMayndata(
     senderid: senderId,
     messages: items.map((i) => ({
       recipient: i.recipient,
-      message,
+      message: i.message ?? message,
       ref: i.ref,
     })),
   });
@@ -261,7 +262,7 @@ export async function sendBatch(
   let lastError = "No SMS provider is available.";
   for (const p of order) {
     if (p === "moolre") {
-      const problem = moolreProblem(message);
+      const problem = items.map((i) => moolreProblem(i.message ?? message)).find(Boolean) || "";
       if (problem) {
         lastError = "Moolre skipped: " + problem;
         console.error("Moolre skipped:", problem);

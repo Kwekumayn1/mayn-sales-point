@@ -8,6 +8,7 @@ const kind = (l: string) =>
   : l.startsWith("vd-") ? "Vendor: delivered"
   : l.startsWith("vq-") ? "Vendor: queued"
   : l.startsWith("wl-") ? "Wallet loaded"
+  : l.startsWith("ad:") ? "Customer ad"
   : l.startsWith("bc:") ? "Broadcast or test"
   : l.startsWith("code-") ? "Order code"
   : l.startsWith("ussd") ? "USSD sessions"
