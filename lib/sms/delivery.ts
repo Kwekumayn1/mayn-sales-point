@@ -78,4 +78,29 @@ export async function checkDeliveries(admin: any, all = false): Promise<number> 
   return rows.length;
 }
 
+// What Moolre says about the sender name and the SMS account (reads only, sends nothing)
+export async function smsAccountCheck(): Promise<string> {
+  const out: string[] = [];
+  const senderid = process.env.MOOLRE_SMS_SENDER;
+  for (const body of [{ type: 1, senderid }, { type: 2 }]) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(URLS[0], {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-VASKEY": process.env.MOOLRE_VAS_KEY as string },
+        body: JSON.stringify(body),
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      out.push("type " + body.type + ": " + (await res.text()).slice(0, 700));
+    } catch (e: any) {
+      out.push("type " + body.type + ": no answer " + (e && e.message));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return new Date().toISOString() + " sender " + senderid + "\n" + out.join("\n");
+}
+
 // END OF FILE

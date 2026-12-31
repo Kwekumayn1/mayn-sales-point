@@ -26,8 +26,12 @@ export type BatchResult =
   | { ok: false; error: string };
 type OkResult = Extract<BatchResult, { ok: true }>;
 
+// Moolre carries SMS over one network's route. It uses TELECEL unless MTN is asked for (and falls
+// back to TELECEL when MTN is not approved for the account). Chosen in msp_settings moolre_sms_route.
+export type Route = "TELECEL" | "MTN";
+
 type MoolreAttempt =
-  | { kind: "ok" }
+  | { kind: "ok"; reply?: string }
   | { kind: "failed"; error: string }
   | { kind: "uncertain" };
 type MaynAttempt =
@@ -69,6 +73,20 @@ async function getMode(): Promise<Mode> {
   return mode;
 }
 
+let route: { value: Route; at: number } | null = null;
+async function getRoute(): Promise<Route> {
+  if (route && Date.now() - route.at < 30000) return route.value;
+  let value: Route = "TELECEL";
+  try {
+    const { data } = await (createAdminClient() as any).from("msp_settings").select("value").eq("key", "moolre_sms_route").maybeSingle();
+    if (data && data.value === "MTN") value = "MTN";
+  } catch {
+    // keep Moolre's own default
+  }
+  route = { value, at: Date.now() };
+  return value;
+}
+
 function toLocal(recipient: string): string {
   const d = String(recipient || "").replace(/\D/g, "");
   if (d.indexOf("233") === 0 && d.length === 12) return "0" + d.slice(3);
@@ -103,7 +121,8 @@ function moolreProblem(message: string): string {
 // ---------------------------------------------------------------
 // Moolre
 // ---------------------------------------------------------------
-async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreAttempt> {
+async function sendViaMoolre(items: SmsItem[], message: string, only?: Route): Promise<MoolreAttempt> {
+  const via = only || (await getRoute());
   // Every message gets its own new reference, so Moolre can be asked later if it was delivered
   const refs = items.map(() => randomUUID());
   const controller = new AbortController();
@@ -120,6 +139,7 @@ async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreA
       body: JSON.stringify({
         type: 1,
         senderid: process.env.MOOLRE_SMS_SENDER,
+        ...(via === "MTN" ? { network: "MTN" } : {}),
         messages: items.map((i, n) => ({
           recipient: toLocal(i.recipient),
           message: i.message ?? message,
@@ -144,9 +164,12 @@ async function sendViaMoolre(items: SmsItem[], message: string): Promise<MoolreA
     json = null;
   }
   if (!json) return { kind: "uncertain" };
+  // What Moolre adds to its answer (request id, notices) is what its support asks for
+  const reply = JSON.stringify({ code: json.code, message: json.message, meta: json.meta }).slice(0, 500);
+  console.log("moolre sms reply", via, items.length, reply);
   if (String(json.status) === "1") {
     await trackSms(items.map((i, n) => ({ ref: refs[n], label: i.ref, phone: i.recipient })));
-    return { kind: "ok" };
+    return { kind: "ok", reply };
   }
 
   const msg = Array.isArray(json.message)
@@ -295,6 +318,16 @@ export async function sendBatch(
     console.error("MaynData SMS refused:", a.error);
   }
   return { ok: false, error: lastError };
+}
+
+// Admin's route test: the same SMS over one chosen route, whatever the setting says
+export async function sendByRoute(item: SmsItem, only: Route): Promise<{ ok: boolean; reply: string }> {
+  const problem = moolreProblem(item.message || "");
+  if (problem) return { ok: false, reply: problem };
+  const a = await sendViaMoolre([item], "", only);
+  return a.kind === "ok"
+    ? { ok: true, reply: a.reply || "" }
+    : { ok: false, reply: a.kind === "failed" ? a.error : "Moolre did not answer." };
 }
 
 // One message, used for payment links

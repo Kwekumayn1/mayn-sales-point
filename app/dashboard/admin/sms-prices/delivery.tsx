@@ -9,6 +9,8 @@ const kind = (l: string) =>
   : l.startsWith("vq-") ? "Vendor: queued"
   : l.startsWith("wl-") ? "Wallet loaded"
   : l.startsWith("ad:") ? "Customer ad"
+  : l.startsWith("route:A") ? "Test A (Telecel route)"
+  : l.startsWith("route:B") ? "Test B (MTN route)"
   : l.startsWith("bc:") ? "Broadcast or test"
   : l.startsWith("code-") ? "Order code"
   : l.startsWith("ussd") ? "USSD sessions"
@@ -30,6 +32,32 @@ export default function SmsDelivery() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [route, setRoute] = useState("TELECEL");
+  const [phone, setPhone] = useState("");
+  const [note, setNote] = useState("");
+
+  async function send(body: any) {
+    setBusy(true);
+    setErr("");
+    setNote("");
+    let j: any = { error: "Could not reach the server." };
+    try {
+      j = await (
+        await fetch("/api/admin/sms-delivery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      ).json();
+    } catch {
+      // the message above is shown
+    }
+    setBusy(false);
+    if (j.error) return setErr(j.error);
+    if (j.answers) {
+      setNote(j.answers.map((a: any) => "Test " + a.letter + ": " + (a.ok ? "accepted by Moolre" : "refused, " + a.reply)).join(". ") + ". Wait 2 minutes, then tap Check now.");
+      return void load(false);
+    }
+    setRows(j.rows);
+    setRoute(j.route);
+    setNote("All SMS now use the " + (j.route === "MTN" ? "MTN" : "Telecel") + " route.");
+  }
 
   async function load(ask: boolean) {
     setBusy(true);
@@ -37,7 +65,10 @@ export default function SmsDelivery() {
     try {
       const j = await (await fetch("/api/admin/sms-delivery", { method: ask ? "POST" : "GET", cache: "no-store" })).json();
       if (j.error) setErr(j.error);
-      else setRows(j.rows);
+      else {
+        setRows(j.rows);
+        setRoute(j.route || "TELECEL");
+      }
     } catch {
       setErr("Could not reach the server.");
     }
@@ -61,6 +92,38 @@ export default function SmsDelivery() {
       </div>
       <p className="mt-1 text-xs text-ink/60">The latest 20 SMS, with the answer from Moolre. Checking is free.</p>
       {err && <p className="mt-2 text-sm font-semibold text-red-700">{err}</p>}
+      <div className="mt-3 rounded-xl bg-ink/5 p-3">
+        <p className="text-sm font-bold text-ink">Test both routes</p>
+        <p className="text-xs text-ink/70">Sends 2 SMS to your number, one by each route (2 credits).</p>
+        <div className="mt-2 flex gap-2">
+          <input
+            aria-label="Number for the route test"
+            inputMode="tel"
+            placeholder="0241234567"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className="min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2.5 text-base"
+          />
+          <button disabled={busy || !phone.trim()} onClick={() => void send({ action: "routes", phone })} className="shrink-0 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+            Test
+          </button>
+        </div>
+        <p className="mt-3 text-xs font-bold text-ink/70">Route used for all SMS</p>
+        <div className="mt-1 flex gap-2">
+          {[["TELECEL", "Telecel"], ["MTN", "MTN"]].map(([k, l]) => (
+            <button
+              key={k}
+              disabled={busy || route === k}
+              aria-pressed={route === k}
+              onClick={() => void send({ action: "use", route: k })}
+              className={"rounded-pill px-4 py-2 text-sm font-bold " + (route === k ? "bg-ink text-white" : "bg-white ring-1 ring-line disabled:opacity-50")}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        {note && <p role="status" className="mt-2 text-sm font-semibold text-ink">{note}</p>}
+      </div>
       {rows && rows.length === 0 && <p className="mt-3 text-sm text-ink/60">SMS sent from now on will show here.</p>}
       <div className="mt-2 divide-y divide-line">
         {(rows || []).map((r) => {
