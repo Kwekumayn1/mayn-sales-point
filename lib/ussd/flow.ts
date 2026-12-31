@@ -45,9 +45,10 @@ export type { PendingPay } from "@/lib/ussd/pay";
 // ---------------------------------------------------------------
 // Screens
 // ---------------------------------------------------------------
-// Main menu. "Buy Airtime" shows only while the admin has airtime switched on.
+// Main menu. "Buy Talktime" (airtime) shows only while the admin has airtime switched on.
+// MTN's gateway blocks USSD screens with the word "Airtime", so every airtime screen says "Talktime".
 export function menuText(name: string, airOn?: boolean): string {
-  if (airOn) return name + "\n1 Buy dataa\n2 Buy Airtime\n3 Order Status\n4 Help\n5 Results Checker";
+  if (airOn) return name + "\n1 Buy dataa\n2 Buy Talktime\n3 Order Status\n4 Help\n5 Results Checker";
   return name + "\n1 Buy dataa\n2 Order Status\n3 Help\n4 Results Checker";
 }
 function menuKeys(airOn?: boolean): string[] {
@@ -77,10 +78,10 @@ const AIR_NETS: { id: string; name: string }[] = [
   { id: "telecel", name: "Telecel" },
   { id: "at", name: "AT" },
 ];
-const AIR_NET_TEXT = "Buy Airtime\nSelect network\n1 MTN\n2 Telecel\n3 AT\n0 Back";
+const AIR_NET_TEXT = "Buy Talktime\nSelect network\n1 MTN\n2 Telecel\n3 AT\n0 Back";
 const AIR_NUM_TEXT = "Enter number to top up\n(e.g. 0241234567)\n0 Back";
 const AIR_NUM2_TEXT = "Enter the number again to confirm\n0 Back";
-const AIR_AMT_TEXT = "Enter airtime amount\n(GHS 1 to 500)\n0 Back";
+const AIR_AMT_TEXT = "Enter talktime amount\n(GHS 1 to 500)\n0 Back";
 function servicesText(cats: { label: string }[]): string {
   return (
     "Select service\n" + cats.map((c, i) => i + 1 + " " + c.label).join("\n") + "\n0 Back"
@@ -353,7 +354,7 @@ export async function advance(
       return show("service", servicesText(cats), { ...data, cats });
     }
     if (key === "airtime") {
-      if (!(await airtimeOn(admin))) return done("Airtime is not available right now.");
+      if (!(await airtimeOn(admin))) return done("Talktime is not available right now.");
       return show("air_net", AIR_NET_TEXT, data);
     }
     if (key === "status") return done(await orderStatusText(admin, msisdn));
@@ -400,9 +401,9 @@ export async function advance(
       return invalid("Enter an amount from 1 to 500.");
     }
     const fee = await moolreCustomerCharge(admin, amt, "airtime");
-    const item: Item = { kind: "airtime", id: "", label: "Airtime", price: amt, field: "Beneficiary number" };
+    const item: Item = { kind: "airtime", id: "", label: "Talktime", price: amt, field: "Beneficiary number" };
     const text =
-      "Confirm Airtime\nNetwork: " + (data.airNetName || "") +
+      "Confirm Talktime\nNetwork: " + (data.airNetName || "") +
       "\nNumber: " + data.airPhone +
       "\nAmount: " + amt.toFixed(2) + " GHS\n1 Confirm\n2 Cancel";
     return show("confirm", text, { ...data, item, recipient: data.airPhone, fee });
