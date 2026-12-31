@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateMoolrePayment } from "@/lib/payments/moolre";
-import { round2 } from "@/lib/payments/fees";
+import { moolreCustomerCharge, recordOrderFee, round2 } from "@/lib/payments/fees";
 import { ghanaLocal, phoneProblem } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const admin: any = createAdminClient();
   const { data: info } = await admin.rpc("airtime_info");
-  return NextResponse.json({ ...(info || { enabled: false }), order_fee: 0 }); // no service charge on airtime
+  return NextResponse.json({ ...(info || { enabled: false }), order_fee: 0 }); // vendors buying from their wallet pay no charge
 }
 
 export async function POST(request: Request) {
@@ -42,9 +42,12 @@ export async function POST(request: Request) {
 
   const orderNumber: string = row.order_number;
   const price = Number(row.unit_price);
-  // No service charge on airtime: the customer pays the airtime amount only
-  const fee = 0;
-  const total = round2(price);
+  // The customer covers the payment company's charge while airtime goes through Moolre.
+  // If it cannot be saved, it is not charged.
+  const admin: any = createAdminClient();
+  let fee = await moolreCustomerCharge(admin, price, "airtime");
+  if (fee > 0 && !(await recordOrderFee(admin, orderNumber, fee))) fee = 0;
+  const total = round2(price + fee);
   const siteUrl = process.env.SITE_URL || request.headers.get("origin") || "";
 
   try {

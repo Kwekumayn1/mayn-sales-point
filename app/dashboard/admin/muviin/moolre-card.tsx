@@ -88,7 +88,7 @@ export default function MoolreCard() {
     const extra =
       what === "instant"
         ? to === "moolre"
-          ? " Customers will pay Moolre's exact price with no added charges, and vendors earn " + info.vendorPercent + "%. Packages without a Moolre link are switched off."
+          ? " Customers will pay Moolre's exact price plus the payment charge, and vendors earn " + info.vendorPercent + "%. Packages without a Moolre link are switched off."
           : " Your earlier prices and charges come back."
         : to === "moolre"
         ? " Vendors earn " + info.vendorPercent + "%."

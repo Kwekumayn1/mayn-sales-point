@@ -68,7 +68,8 @@ export function customerOrderFee(price: number, s: FeeSettings): number {
   return round2(s.orderFee + percentCharge(price, s));
 }
 
-// Instant Data sold at Moolre's exact price carries no service charge (and no payment SMS).
+// Instant Data sold at Moolre's exact price carries no normal service charge (and no payment SMS);
+// only moolreCustomerCharge below is added.
 // True for Moolre-only packages always, and for the others while Instant Data goes through Moolre.
 export async function exactPriceItem(admin: any, variantId: any): Promise<boolean> {
   if (!variantId) return false;
@@ -80,6 +81,21 @@ export async function exactPriceItem(admin: any, variantId: any): Promise<boolea
     return !!s && s.value === "moolre";
   } catch {
     return false;
+  }
+}
+
+// Airtime and Instant Data sold through Moolre: the customer covers the payment company's charge for
+// taking the money out again (msp_settings moolre_customer_percent, 1.1 for Yebeck), rounded up to
+// the pesewa. If it cannot be read, nothing is charged.
+export async function moolreCustomerCharge(admin: any, price: number, what: "airtime" | "exact"): Promise<number> {
+  try {
+    const { data } = await admin.from("msp_settings").select("key, value").in("key", ["moolre_customer_percent", "airtime_supplier"]);
+    const get = (k: string) => String(((data || []) as any[]).find((r) => r.key === k)?.value ?? "");
+    if (what === "airtime" && get("airtime_supplier") !== "moolre") return 0;
+    const p = Math.min(5, pct(get("moolre_customer_percent")));
+    return Math.max(0, Math.ceil(Number(price) * p - 0.000001) / 100) || 0;
+  } catch {
+    return 0;
   }
 }
 

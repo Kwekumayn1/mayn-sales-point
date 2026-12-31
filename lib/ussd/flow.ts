@@ -11,7 +11,7 @@ import {
 } from "@/lib/ussd/core";
 import { UNAVAILABLE_TEXT, chargeSession } from "@/lib/ussd/billing";
 import { requestMoolrePrompt, channelForNumber } from "@/lib/payments/moolre-prompt";
-import { customerOrderFee, exactPriceItem, getFeeSettings, recordOrderFee, round2 } from "@/lib/payments/fees";
+import { customerOrderFee, exactPriceItem, getFeeSettings, moolreCustomerCharge, recordOrderFee, round2 } from "@/lib/payments/fees";
 import {
   MTN_CHANNEL,
   WAIT_TEXT,
@@ -244,7 +244,9 @@ async function placeOrder(
 
 // The hidden service charge for the chosen item
 async function itemFee(admin: any, item: any): Promise<number> {
-  if (item && item.kind === "variant" && item.group && (await exactPriceItem(admin, item.id))) return 0;
+  if (item && item.kind === "variant" && item.group && (await exactPriceItem(admin, item.id))) {
+    return await moolreCustomerCharge(admin, Number(item.price), "exact");
+  }
   return customerOrderFee(Number(item && item.price), await getFeeSettings(admin));
 }
 
@@ -390,14 +392,14 @@ export async function advance(
     return show("air_amt", AIR_AMT_TEXT, data);
   }
 
-  // Airtime 4: amount, then confirm (no service charge on airtime)
+  // Airtime 4: amount, then confirm (only the payment company's charge is added)
   if (state === "air_amt") {
     if (input === "0") return show("air_num", AIR_NUM_TEXT, data);
     const amt = Math.round(Number(input) * 100) / 100;
     if (!/^[0-9]{1,3}(\.[0-9]{1,2})?$/.test(input) || !(amt >= 1 && amt <= 500)) {
       return invalid("Enter an amount from 1 to 500.");
     }
-    const fee = 0;
+    const fee = await moolreCustomerCharge(admin, amt, "airtime");
     const item: Item = { kind: "airtime", id: "", label: "Airtime", price: amt, field: "Beneficiary number" };
     const text =
       "Confirm Airtime\nNetwork: " + (data.airNetName || "") +
