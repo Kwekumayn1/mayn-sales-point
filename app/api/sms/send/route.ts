@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { sendBatch } from "@/lib/sms/provider";
+import { PAUSED_TEXT, sendBatch, smsStopped } from "@/lib/sms/provider";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -130,6 +130,8 @@ export async function GET() {
     });
   }
 
+  if (await smsStopped()) return NextResponse.json({ ok: false, error: PAUSED_TEXT + " Your SMS units are safe." });
+
   const vars = await getVendorVars(admin, user.id);
   const { data: rows } = await admin
     .from("sms_templates")
@@ -188,6 +190,8 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+
+  if (await smsStopped()) return NextResponse.json({ error: PAUSED_TEXT + " Your SMS units are safe." }, { status: 503 });
 
   // Only the template id comes from the browser. The text is built here.
   let templateId = "";

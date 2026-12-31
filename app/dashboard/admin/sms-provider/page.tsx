@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import PauseSms from "../sms-prices/pause-sms";
 import WhatsappCard from "./whatsapp-card";
 
 const OPTIONS: { value: string; title: string; text: string }[] = [
@@ -145,6 +146,7 @@ export default function SmsProviderPage() {
           {busy ? "Saving..." : "Save"}
         </button>
       </section>
+      <PauseSms />
       <WhatsappCard />
     </main>
   );

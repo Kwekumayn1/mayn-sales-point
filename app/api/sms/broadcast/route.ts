@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { sendBatch } from "@/lib/sms/provider";
+import { sendBatch, smsStopped } from "@/lib/sms/provider";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -198,6 +198,8 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+
+  if (await smsStopped()) return NextResponse.json({ ok: false, error: "SMS is paused. Resume it on the SMS provider page first." }, { status: 503 });
 
   let message = "";
   let testNumber = "";

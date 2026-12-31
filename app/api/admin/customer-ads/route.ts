@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendBatch } from "@/lib/sms/provider";
+import { sendBatch, smsStopped } from "@/lib/sms/provider";
 import { moolreSmsBalance } from "@/lib/sms/moolre-balance";
 import { adText, cleanAd } from "@/lib/sms/ad-text";
 import { ghanaLocal, phoneProblem } from "@/lib/phone";
@@ -101,6 +101,7 @@ export async function POST(request: Request) {
     return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ ok: true });
   }
 
+  if (await smsStopped()) return NextResponse.json({ error: "SMS is paused. Resume it on the SMS provider page first." }, { status: 503 });
   const ussd = await ussdCode(admin);
   if (action === "test") {
     const local = ghanaLocal(body.phone);

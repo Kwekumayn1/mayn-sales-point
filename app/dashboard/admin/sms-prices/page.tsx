@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import VendorBroadcast from "./broadcast";
 import CustomerAds from "./customer-ads";
 import SmsDelivery from "./delivery";
+import PauseSms from "./pause-sms";
 
 type Row = { id: string; price: string; units: string; active: boolean };
 type TplRow = { id: string; title: string; body: string; active: boolean };
@@ -252,6 +253,7 @@ export default function SmsPricesPage() {
         </div>
       )}
 
+      <PauseSms />
       <VendorBroadcast />
       <CustomerAds />
       <SmsDelivery />

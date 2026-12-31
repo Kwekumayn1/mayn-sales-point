@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "crypto";
 import { ghanaLocal, phoneProblem } from "@/lib/phone";
-import { sendByRoute } from "@/lib/sms/provider";
+import { moolrePaused, sendByRoute } from "@/lib/sms/provider";
 import { checkDeliveries } from "@/lib/sms/delivery";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +32,12 @@ async function run(ask: boolean, body: any = {}) {
     }
     return NextResponse.json({ answers });
   }
+  if (body.action === "pause") {
+    const { error } = await admin
+      .from("msp_settings")
+      .upsert([{ key: "moolre_sms_paused", value: body.on ? "on" : "off" }], { onConflict: "key" });
+    return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ paused: !!body.on });
+  }
   if (body.action === "use") {
     const { error } = await admin
       .from("msp_settings")
@@ -46,7 +52,7 @@ async function run(ask: boolean, body: any = {}) {
     .order("created_at", { ascending: false })
     .limit(20);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ rows: data || [], route: rt && rt.value === "MTN" ? "MTN" : "TELECEL" });
+  return NextResponse.json({ rows: data || [], route: rt && rt.value === "MTN" ? "MTN" : "TELECEL", paused: await moolrePaused() });
 }
 
 export async function GET() {

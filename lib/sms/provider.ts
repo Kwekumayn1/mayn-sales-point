@@ -73,6 +73,23 @@ async function getMode(): Promise<Mode> {
   return mode;
 }
 
+// The admin's pause: while on, nothing goes out through Moolre (msp_settings moolre_sms_paused).
+// Read fresh every time, so it takes effect at once. If it cannot be read, nothing is sent.
+export const PAUSED_TEXT = "SMS is paused for now. It will be back soon.";
+export async function moolrePaused(): Promise<boolean> {
+  try {
+    const { data, error } = await (createAdminClient() as any).from("msp_settings").select("value").eq("key", "moolre_sms_paused").maybeSingle();
+    return !!error || (!!data && data.value === "on");
+  } catch {
+    return true;
+  }
+}
+
+// True when no SMS at all can go out (paused, and MaynData is not chosen either)
+export async function smsStopped(): Promise<boolean> {
+  return (await getMode()) === "moolre_only" && (await moolrePaused());
+}
+
 let route: { value: Route; at: number } | null = null;
 async function getRoute(): Promise<Route> {
   if (route && Date.now() - route.at < 30000) return route.value;
@@ -285,6 +302,10 @@ export async function sendBatch(
   let lastError = "No SMS provider is available.";
   for (const p of order) {
     if (p === "moolre") {
+      if (await moolrePaused()) {
+        lastError = PAUSED_TEXT;
+        continue;
+      }
       const problem = items.map((i) => moolreProblem(i.message ?? message)).find(Boolean) || "";
       if (problem) {
         lastError = "Moolre skipped: " + problem;
@@ -320,7 +341,8 @@ export async function sendBatch(
   return { ok: false, error: lastError };
 }
 
-// Admin's route test: the same SMS over one chosen route, whatever the setting says
+// Admin's route test: the same SMS over one chosen route, whatever the setting says. It also works
+// while SMS is paused, so the admin can check that Moolre is fixed before resuming.
 export async function sendByRoute(item: SmsItem, only: Route): Promise<{ ok: boolean; reply: string }> {
   const problem = moolreProblem(item.message || "");
   if (problem) return { ok: false, reply: problem };
