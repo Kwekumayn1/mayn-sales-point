@@ -56,6 +56,32 @@ export async function POST(request: Request) {
     return NextResponse.json({ rows: d.rows || [], total: Number(d.total) || 0, cats: d.cats || {}, states: d.states || {} });
   }
 
+  // The live wallet cards: both balances and the last orders each supplier took (read only)
+  if (action === "live") {
+    const safe = (p: Promise<any>) => p.catch(() => ({ ok: false, message: "no answer" }));
+    const last = (s: string) =>
+      admin
+        .from("orders")
+        .select("order_number, supplier, product_name, variant_name, custom_field_values, supplier_sent_at")
+        .eq("supplier", s)
+        .not("supplier_order_id", "is", null)
+        .not("supplier_sent_at", "is", null)
+        .order("supplier_sent_at", { ascending: false })
+        .limit(s === "justice" ? 12 : 4);
+    const [justice, xpres, a, b] = await Promise.all([safe(justiceBalance()), safe(xpresBalance()), last("justice"), last("xpres")]);
+    const orders = [...(a.data || []), ...(b.data || [])].map((o: any) => {
+      const v = Object.values(o.custom_field_values || {}).map(String).find((x) => /^\+?\d{9,12}$/.test(x.replace(/\s/g, ""))) || "";
+      return {
+        order_number: o.order_number,
+        supplier: o.supplier,
+        pack: String(o.variant_name || o.product_name || "Data"),
+        phone: v,
+        at: o.supplier_sent_at,
+      };
+    });
+    return NextResponse.json({ justice, xpres, orders });
+  }
+
   if (action === "balance") {
     const r: any = await justiceBalance();
     return NextResponse.json(r);

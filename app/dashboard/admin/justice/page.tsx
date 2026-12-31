@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LiveBalances from "./live-balance";
 import TelecelCard from "./telecel-card";
-
-const money = (n: number) => "GHS " + Number(n).toFixed(2);
 
 async function api(body: any): Promise<any> {
   try {
@@ -83,8 +82,6 @@ const catName = (k: string) => (CATS.find((c) => c[0] === k) || ["", "Other"])[1
 export default function JusticePage() {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [balance, setBalance] = useState<string>("...");
-  const [xBalance, setXBalance] = useState<string>("...");
   const [autoOn, setAutoOn] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
   const [msg, setMsg] = useState("");
@@ -122,17 +119,7 @@ export default function JusticePage() {
     setPage(1);
   }
 
-  async function loadBalance() {
-    setBalance("...");
-    const r = await api({ action: "balance" });
-    setBalance(r.ok ? money(r.cedis) : "Error: " + (r.message || r.error || "unknown"));
-    setXBalance("...");
-    const x = await api({ action: "balance_xpres" });
-    setXBalance(x.ok ? money(x.cedis) : "Error: " + (x.message || x.error || "unknown"));
-  }
-
   useEffect(() => {
-    void loadBalance();
     (async () => {
       const r = await api({ action: "setting_get" });
       setAutoOn(!!r.on);
@@ -208,17 +195,7 @@ export default function JusticePage() {
       </p>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-line bg-white p-4">
-          <p className="text-xs text-ink/50">Justice balance (MTN)</p>
-          <p className="mt-1 text-xl font-semibold text-ink">{balance}</p>
-          <button className={btn + " mt-2"} onClick={loadBalance}>
-            Refresh balances
-          </button>
-        </div>
-        <div className="rounded-2xl border border-line bg-white p-4">
-          <p className="text-xs text-ink/50">XpresPortal balance (ATishare)</p>
-          <p className="mt-1 text-xl font-semibold text-ink">{xBalance}</p>
-        </div>
+        <LiveBalances />
         <div className="rounded-2xl border border-line bg-white p-4">
           <p className="text-xs text-ink/50">Auto-send after payment</p>
           <p className={"mt-1 text-xl font-semibold " + (autoOn ? "text-leaf" : "text-red-600")}>
