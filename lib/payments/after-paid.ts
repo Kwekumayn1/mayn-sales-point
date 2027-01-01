@@ -156,8 +156,7 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
   await withTimeout(paidWhatsapp(admin, payer, order.order_number, ghanaLocal(vendorPhone) || vendorPhone, code || ""), 10000, undefined);
 }
 
-// One-time resend of the "served from 1 Jan" SMS to customers whose first one was blocked by the
-// network (table sms_resend, state "queued"). Every order is claimed before sending, so nobody can
+// One-time resend of a missed order SMS, worded in msp_settings sms_resend_text (table sms_resend, state "queued"). Every order is claimed before sending, so nobody can
 // get it twice; one that fails is left as "failed" and never retried by itself.
 export async function sendResendQueue(admin: any, max = 25, timeMs = 12000): Promise<number> {
   const { data } = await admin.from("sms_resend").select("order_number, phone").eq("state", "queued").order("order_number").limit(max);
@@ -185,16 +184,18 @@ export async function sendResendQueue(admin: any, max = 25, timeMs = 12000): Pro
     if (!mine || !mine.length) return;
     const { data: o } = await admin.from("orders").select("id, status").eq("order_number", r.order_number).maybeSingle();
     if (!o || (o.status !== "paid" && o.status !== "processed")) return void (await done("skipped", "order is no longer waiting"));
-    // Its own wording (msp_settings sms_resend_text), but only while the notice is still true
-    const notice = (await mtnNoticeText(admin, o.id)) ? wording : "";
-    if (!notice) return void (await done("skipped", "notice has ended"));
     const code = await orderCode(admin, r.order_number);
     if (!code) return void (await done("failed", "no code"));
     const vendor = await vendorPhoneOf(admin, o.id);
-    const text = notice.split("{vendor_phone}").join(ghanaLocal(vendor) || vendor || "your vendor").split("{code}").join(code);
+    const text = wording.split("{vendor_phone}").join(ghanaLocal(vendor) || vendor || "your vendor").split("{code}").join(code);
     const ok = await withTimeout(sendSms("233" + String(r.phone).slice(1), text, "paid-" + r.order_number), 8000, false);
     await done(ok ? "sent" : "failed", ok ? "" : "not confirmed by Moolre");
-    if (ok) sent++;
+    if (ok) {
+      sent++;
+      // Now the customer really has the message and the code
+      await admin.from("paid_sms_log").update({ sent: true }).eq("order_number", r.order_number);
+      await admin.from("order_codes").update({ sms_sent: true }).eq("order_number", r.order_number);
+    }
   };
   for (let i = 0; i < rows.length && Date.now() - started < timeMs; i += 5) await Promise.all(rows.slice(i, i + 5).map(one));
   console.log("sms resend", sent, "sent of", rows.length);
