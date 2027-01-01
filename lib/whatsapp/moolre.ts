@@ -12,8 +12,28 @@ export function whatsappMissing(): boolean {
   return !process.env.MOOLRE_WHATSAPP_KEY;
 }
 
+// Master pause (msp_settings wa_paused). WhatsApp stays paused unless the admin has resumed it
+// ("off"), so nothing reaches Moolre until the service is activated there.
+let pauseCache: { paused: boolean; at: number } | null = null;
+export async function whatsappPaused(): Promise<boolean> {
+  if (pauseCache && Date.now() - pauseCache.at < 20000) return pauseCache.paused;
+  let paused = true;
+  try {
+    const { data } = await (createAdminClient() as any).from("msp_settings").select("value").eq("key", "wa_paused").maybeSingle();
+    paused = !(data && data.value === "off");
+  } catch {
+    paused = true;
+  }
+  pauseCache = { paused, at: Date.now() };
+  return paused;
+}
+export function forgetWhatsappPause() {
+  pauseCache = null;
+}
+
 async function call(path: string, body?: any): Promise<Reply> {
   if (whatsappMissing()) return { ok: false, json: null, message: "MOOLRE_WHATSAPP_KEY is not in Vercel yet." };
+  if (await whatsappPaused()) return { ok: false, json: null, message: "WhatsApp is paused." };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9000);
   try {
@@ -96,7 +116,7 @@ export async function checkWhatsapp(admin: any): Promise<void> {
 // {{1}} order number, {{2}} vendor's number, {{3}} private code. The SMS still goes as before.
 export async function paidWhatsapp(admin: any, payer: string, order: string, vendorPhone: string, code: string): Promise<void> {
   try {
-    if (whatsappMissing()) return;
+    if (whatsappMissing() || (await whatsappPaused())) return;
     const { data } = await admin.from("msp_settings").select("key, value").in("key", ["wa_paid_on", "wa_paid_template"]);
     const get = (k: string) => String(((data || []) as any[]).find((x) => x.key === k)?.value || "");
     if (get("wa_paid_on") !== "on" || !get("wa_paid_template")) return;

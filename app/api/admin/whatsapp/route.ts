@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ghanaLocal, phoneProblem } from "@/lib/phone";
-import { checkWhatsapp, sendWhatsapp, waTemplates, whatsappMissing } from "@/lib/whatsapp/moolre";
+import { checkWhatsapp, forgetWhatsappPause, sendWhatsapp, waTemplates, whatsappMissing, whatsappPaused } from "@/lib/whatsapp/moolre";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-// Admin: WhatsApp through Moolre. status, test (one message to one number), paid (switch).
+// Admin: WhatsApp through Moolre. status, test (one message to one number), paid (switch), pause (master switch).
 export async function POST(request: Request) {
   const supabase: any = createClient();
   const { data: u } = await supabase.auth.getUser();
@@ -17,7 +17,13 @@ export async function POST(request: Request) {
   if (!me || (me.role !== "admin" && me.role !== "super_admin")) return NextResponse.json({ error: "Admins only." }, { status: 403 });
   const body: any = await request.json().catch(() => ({}));
 
-  if (body.action === "test" || (body.action === "paid" && body.on)) {
+  if (body.action === "pause") {
+    const { error } = await admin.from("msp_settings").upsert([{ key: "wa_paused", value: body.on ? "on" : "off" }], { onConflict: "key" });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    forgetWhatsappPause();
+  } else if ((body.action === "test" || (body.action === "paid" && body.on) || body.action === "check") && (await whatsappPaused())) {
+    return NextResponse.json({ error: "WhatsApp is paused. Resume it first." }, { status: 400 });
+  } else if (body.action === "test" || (body.action === "paid" && body.on)) {
     const t = await waTemplates();
     const pick = t.list.find((x) => x.name + "|" + x.language === String(body.template || ""));
     if (!pick) return NextResponse.json({ error: t.ok ? "Choose a template first." : t.message }, { status: 400 });
@@ -46,14 +52,16 @@ export async function POST(request: Request) {
     await checkWhatsapp(admin);
   }
 
+  const paused = await whatsappPaused();
   const [t, s, m] = await Promise.all([
-    whatsappMissing() ? { ok: false, message: "", list: [] } : waTemplates(),
+    whatsappMissing() || paused ? { ok: false, message: "", list: [] } : waTemplates(),
     admin.from("msp_settings").select("key, value").in("key", ["wa_paid_on", "wa_paid_template"]),
     admin.from("wa_messages").select("ref, label, phone, template, status, created_at").order("created_at", { ascending: false }).limit(10),
   ]);
   const get = (k: string) => String(((s.data || []) as any[]).find((x) => x.key === k)?.value || "");
   return NextResponse.json({
     missing: whatsappMissing(),
+    paused,
     connected: t.ok,
     message: t.message,
     templates: t.list,

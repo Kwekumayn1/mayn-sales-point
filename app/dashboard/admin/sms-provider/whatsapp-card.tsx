@@ -40,12 +40,32 @@ export default function WhatsappCard() {
     <section className="mt-5 rounded-2xl border border-line bg-white p-5">
       <h2 className="font-display text-lg text-indigo">WhatsApp (Moolre)</h2>
       {!d && busy && <div className="mt-3 h-16 animate-pulse rounded-xl bg-line/60" />}
-      {d && (
+      {d && d.paused && (
+        <div className="mt-2 rounded-xl bg-amber-50 p-3">
+          <p className="text-sm font-bold text-amber-900">WhatsApp is paused. Nothing is sent to Moolre, not even tests or status checks.</p>
+          <button
+            className={btn + " mt-2"}
+            disabled={!!busy}
+            onClick={() => {
+              if (!window.confirm("Resume WhatsApp? Only do this once Moolre has activated WhatsApp on your account.")) return;
+              void act("pause", { action: "pause", on: false }, "WhatsApp resumed.");
+            }}
+          >
+            {busy === "pause" ? "Resuming..." : "Resume WhatsApp"}
+          </button>
+        </div>
+      )}
+      {d && !d.paused && (
         <p className={"mt-1 text-sm font-bold " + (d.connected ? "text-green-800" : "text-amber-900")}>
           {d.missing ? "Not connected: add MOOLRE_WHATSAPP_KEY in Vercel." : d.connected ? "Connected" : "Moolre said: " + d.message}
         </p>
       )}
-      {d && !d.missing && (
+      {d && !d.paused && (
+        <button className="mt-2 rounded-pill bg-white px-3 py-2 text-xs font-bold ring-1 ring-line" disabled={!!busy} onClick={() => void act("pause", { action: "pause", on: true }, "WhatsApp paused.")}>
+          {busy === "pause" ? "Pausing..." : "Pause all WhatsApp"}
+        </button>
+      )}
+      {d && !d.missing && !d.paused && (
         <>
           <p className="mt-4 text-sm font-bold text-ink">Your templates</p>
           {d.templates.length === 0 && <p className="text-sm text-ink/70">No template yet. Create one in Moolre, then come back.</p>}
