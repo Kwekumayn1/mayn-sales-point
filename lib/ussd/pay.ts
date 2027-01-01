@@ -34,10 +34,10 @@ export const UNCERTAIN_TEXT =
   "We could not confirm your payment request. If a prompt appears, approve it. Otherwise check Order Status shortly.";
 export const NOT_STARTED_TEXT = "Could not start payment. Please try again later.";
 
-// MTN: the request waits in My Approvals.
+// MTN: the prompt pops up once this screen closes; if it is late, it waits in My Approvals.
 // Shows the package price only (the service fee is not shown here).
 export function mtnApproveText(price: number): string {
-  return "Dial *170# or check My Approvals to make payment for GHS " + price.toFixed(2);
+  return "Enter your PIN on the prompt to pay GHS " + price.toFixed(2) + ".\nIf it delays, dial *170# and check My Approvals.";
 }
 
 export function codeAcceptedText(): string {
