@@ -1,7 +1,7 @@
 // Read-only lookup of a payment, used by "Check payments" (by hand and every
-// 2 hours). It asks every provider the order may have used: Paystack and
-// PaySwitch (their records are in payswitch_tx) and Moolre. A paid answer
-// from any of them wins. It never changes an order by itself.
+// 2 hours). It asks every provider the order may have used: Yebeck, Paystack
+// and PaySwitch (their records are in payswitch_tx) and Moolre. A paid answer
+// from any of them wins; otherwise the company that handled the payment is shown. It never changes an order by itself.
 import { transactionsFor, payswitchStatus, setTransactionStatus } from "@/lib/payments/payswitch";
 import { isPaystackId } from "@/lib/payments/paystack";
 import { isYebeckId } from "@/lib/payments/yebeck";
@@ -31,7 +31,8 @@ async function lookupPayswitch(txs: any[]) {
       };
     }
     if (st.final && st.ok) await setTransactionStatus(id, "failed");
-    last = { st, id };
+    // The newest record that got a clear answer is the one to show
+    if (!last || (!last.st.ok && st.ok)) last = { st, id, t };
   }
   if (!last || !last.st.ok) {
     const who = last ? providerOf(last.id) : "PaySwitch";
@@ -44,8 +45,11 @@ async function lookupPayswitch(txs: any[]) {
     code: last.st.code,
     message: last.st.reason,
     txstatus: last.st.status || "pending",
-    amount: last.st.amount,
-    payer: last.st.payer,
+    final: !!last.st.final,
+    // Payment page opened, but the customer never asked for the prompt
+    noPrompt: !last.st.final && last.t.status === "started" && !last.t.provider_ref,
+    amount: last.st.amount || String(last.t.amount ?? ""),
+    payer: last.st.payer || String(last.t.payer || ""),
     thirdpartyref: last.id,
     ts: "",
   };
@@ -65,9 +69,8 @@ export async function lookupMoolre(reference: string): Promise<any> {
   }
   const m = await lookupMoolreOnly(reference);
   if (isPaid(m) || !other) return m;
-  // Not paid anywhere: show the provider that knows about this payment
-  if (other.ok && (!m.ok || !m.found)) return other;
-  return m.ok ? m : other;
+  // Not paid anywhere: show the company the payment was really sent to, never Moolre's "not found"
+  return other;
 }
 
 async function lookupMoolreOnly(reference: string): Promise<any> {
@@ -115,7 +118,8 @@ async function lookupMoolreOnly(reference: string): Promise<any> {
 
   const d: any = json.data || {};
   const message = Array.isArray(json.message) ? json.message[0] : json.message;
-  const hasTx = d.txstatus !== undefined && d.txstatus !== null;
+  // For an unknown payment Moolre answers txstatus 3 with "Transaction not found": that is no record
+  const hasTx = d.txstatus !== undefined && d.txstatus !== null && !/not\s*found/i.test(String(message || ""));
   return {
     ok: true,
     found: hasTx,
@@ -139,10 +143,19 @@ export function judge(look: any, unitPrice: any) {
   if (!look.found) {
     return {
       code: "not_found",
-      text: who + " has no record of a payment under this order number." + (look.message ? " (" + look.message + ")" : ""),
+      text: "Not paid. No payment request was found for this order.",
     };
   }
   if (SUCCESS_WORDS.indexOf(look.txstatus) < 0) {
+    if (look.noPrompt) {
+      return { code: "not_paid", text: "Not paid. The customer opened the " + who + " payment page but did not ask for the prompt." };
+    }
+    if (look.final) {
+      return { code: "not_paid", text: "Not paid. " + who + " says this payment failed." + (look.message ? " Reason: " + look.message : "") };
+    }
+    if (look.final === false) {
+      return { code: "not_paid", text: "Not paid yet. " + who + " is still waiting for the customer to approve the prompt." };
+    }
     return {
       code: "not_paid",
       text: who + " does not show this payment as successful (its status: " + look.txstatus + ")." + (look.message ? " " + look.message : ""),

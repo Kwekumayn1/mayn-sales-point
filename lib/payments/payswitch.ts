@@ -212,7 +212,7 @@ export async function transactionsFor(reference: string): Promise<any[]> {
     const admin: any = createAdminClient();
     const { data } = await admin
       .from("payswitch_tx")
-      .select("transaction_id, reference, kind, amount, payer, redirect, status, created_at")
+      .select("transaction_id, reference, kind, amount, payer, redirect, status, created_at, provider_ref")
       .eq("reference", reference)
       .order("created_at", { ascending: false })
       .limit(5);

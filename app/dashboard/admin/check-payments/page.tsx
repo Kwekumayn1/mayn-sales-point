@@ -173,7 +173,7 @@ export default function CheckPaymentsPage() {
             <p>{v.text}</p>
             {res.look && res.look.ok && res.look.found && (
               <p className="mt-1 text-xs opacity-80">
-                {res.look.provider || "Moolre"}: status {res.look.txstatus} {" | "} amount {res.look.amount} {" | "} payer {res.look.payer} {" | "} ref{" "}
+                {res.look.provider || "Payment"}: status {res.look.txstatus} {" | "} amount {res.look.amount} {" | "} payer {res.look.payer} {" | "} ref{" "}
                 {res.look.thirdpartyref}
               </p>
             )}
@@ -206,7 +206,7 @@ export default function CheckPaymentsPage() {
       <p className="text-xs uppercase tracking-wide text-ink/50">Admin</p>
       <h1 className="mt-1 text-2xl font-black text-ink">Check payments</h1>
       <p className="mt-2 text-sm text-ink/60">
-        Finds orders stuck on Awaiting payment and asks Paystack, PaySwitch and Moolre whether the customer was
+        Finds orders stuck on Awaiting payment and asks the payment company (Yebeck now) whether the customer was
         charged. A confirmed payment with the right amount is marked paid straight away.
       </p>
 
