@@ -37,7 +37,7 @@ export const NOT_STARTED_TEXT = "Could not start payment. Please try again later
 // MTN: the prompt pops up once this screen closes; if it is late, it waits in My Approvals.
 // Shows the package price only (the service fee is not shown here).
 export function mtnApproveText(price: number): string {
-  return "Enter your PIN on the prompt to pay GHS " + price.toFixed(2) + ".\nIf it delays, dial *170# and check My Approvals.";
+  return "Enter your PIN on the prompt to pay GHS " + price.toFixed(2) + ".\nIf it delays, dial *170# or check My Approvals.";
 }
 
 export function codeAcceptedText(): string {
