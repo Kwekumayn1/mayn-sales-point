@@ -2,7 +2,7 @@
 // remember who paid, send the order to Justice, and text the payer.
 // Each part is separate, so one failing never stops the others.
 import { fetchMoolrePayer, cleanPayer } from "@/lib/payments/moolre-payer";
-import { dispatchOrder, isMtnData } from "@/lib/suppliers/dispatch";
+import { dispatchOrder, isInstantData, isMtnData } from "@/lib/suppliers/dispatch";
 import { ghanaLocal } from "@/lib/phone";
 import { sendSms } from "@/lib/sms/provider";
 import { paidWhatsapp } from "@/lib/whatsapp/moolre";
@@ -114,8 +114,10 @@ async function sendPaidSms(admin: any, order: PaidOrder, payer: string) {
 
   // Airtime: no customer SMS (no service charge covers it, and its code is never needed)
   if (await isAirtimeOrder(admin, order.id)) return;
-  // Instant Data at Moolre's exact price: the same, no charge covers an SMS
-  const { data: item } = await admin.from("orders").select("variant_id").eq("id", order.id).maybeSingle();
+  // Instant Data: no customer SMS at all, whichever supplier it goes through
+  const { data: item } = await admin.from("orders").select("variant_id, product_name").eq("id", order.id).maybeSingle();
+  if (item && isInstantData(item.product_name)) return;
+  // Any other item sold at Moolre's exact price: the same, no charge covers an SMS
   if (item && (await exactPriceItem(admin, item.variant_id))) return;
 
   const claim = await admin
