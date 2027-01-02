@@ -71,6 +71,7 @@ export default function MyOrdersPage() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [notes, setNotes] = useState<Record<string, any>>({});
+  const [instant, setInstant] = useState<Record<string, any>>({}); // queued too long: served with an instant package
   const [replaced, setReplaced] = useState<Record<string, any>>({});
   const [needsCode, setNeedsCode] = useState<Record<string, boolean>>({});
   const [qinfo, setQinfo] = useState<Record<string, any>>({});
@@ -116,6 +117,13 @@ export default function MyOrdersPage() {
       (res && res.data ? res.data : []).forEach((n: any) => (map[n.order_id] = n));
       setNotes(map);
     } else setNotes({});
+    // Orders served with an instant package of another size
+    if (all.length) {
+      const bi: any = await supabase.rpc("my_orders_bmi", { p_ids: all });
+      const bm: Record<string, any> = {};
+      (bi && bi.data ? bi.data : []).forEach((x: any) => (bm[x.order_id] = x));
+      setInstant(bm);
+    }
   }
 
   async function syncAndReload() {
@@ -232,6 +240,11 @@ export default function MyOrdersPage() {
             {replaced[r.order_id] ? (
               <div className="mt-1 text-xs font-semibold text-amber-800">
                 Number replaced: {replaced[r.order_id].old_phone} &rarr; {replaced[r.order_id].new_phone}
+              </div>
+            ) : null}
+            {instant[r.order_id] ? (
+              <div className="mt-1 text-xs font-semibold text-amber-800">
+                Queued too long, so {Number(instant[r.order_id].to_gb)}GB instant data was sent in place of {Number(instant[r.order_id].from_gb)}GB.
               </div>
             ) : null}
             {isQueuedMtn(r, notes) ? (

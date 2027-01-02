@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import LiveBalances from "./live-balance";
 import TelecelCard from "./telecel-card";
+import BmiCard from "./bmi-card";
 
 async function api(body: any): Promise<any> {
   try {
@@ -217,6 +218,7 @@ export default function JusticePage() {
       </div>
 
       <TelecelCard />
+      <BmiCard />
 
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={btnMain} disabled={!!busy} onClick={sendPaid}>

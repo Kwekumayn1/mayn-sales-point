@@ -1,0 +1,261 @@
+// MTN orders that stay QUEUED at Justice too long are served with an instant MTN package (BMI) from
+// Brosoleen: cancel at Justice (the money returns to our Justice wallet), then buy the package that the
+// admin chose for that size. The order keeps its number, price and profits. The replacement is usually
+// a smaller size, so it is saved in bmi_sends and shown to the vendor.
+//
+// Money safety:
+//  - nothing is cancelled unless the scale has a package, the day limit allows it and the Brosoleen
+//    balance covers it, and Justice itself says the order is still QUEUED;
+//  - one bmi_sends row per order, and the order is claimed first, so it can never be bought twice;
+//  - if Brosoleen clearly refuses, the full order goes back to Justice and the automatic switch turns off;
+//  - if nobody can tell whether Brosoleen took it, the order waits for the admin.
+import { brosoleenBalance, brosoleenPlaceOrder, telecelSettings } from "@/lib/suppliers/brosoleen";
+import { beneficiaryOf, justiceCancelOrder, justiceGetOrder, justicePlaceOrder, normalizePhone, parseSizeGb } from "@/lib/suppliers/justice";
+import { syncOne } from "@/lib/suppliers/dispatch";
+import { OPEN_REFUND } from "@/lib/suppliers/queue-rules";
+import { sendSms } from "@/lib/sms/provider";
+import { ghanaLocal } from "@/lib/phone";
+
+export type ScaleRow = { gb: number; net: number; send: number; cost: number };
+export type BmiSettings = { on: boolean; minutes: number; dayLimit: number; since: string; note: string; customerSms: boolean; scale: ScaleRow[] };
+
+const KEYS = ["bmi_on", "bmi_minutes", "bmi_day_limit", "bmi_scale", "bmi_since", "bmi_note", "bmi_customer_sms"];
+const FIELDS =
+  "id, order_number, vendor_id, status, product_name, variant_name, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, queued_at, supplier_sent_at, created_at";
+
+export async function bmiSettings(admin: any): Promise<BmiSettings> {
+  const { data } = await admin.from("msp_settings").select("key, value").in("key", KEYS);
+  const get = (k: string) => String(((data || []) as any[]).find((r) => r.key === k)?.value ?? "");
+  return {
+    on: get("bmi_on") === "on",
+    minutes: Math.max(10, Number(get("bmi_minutes")) || 60),
+    dayLimit: Math.max(0, Number(get("bmi_day_limit")) || 0),
+    since: get("bmi_since"),
+    note: get("bmi_note"),
+    customerSms: get("bmi_customer_sms") === "on",
+    scale: cleanScale(get("bmi_scale")),
+  };
+}
+
+// Only complete rows count: a size without a package is never touched
+export function cleanScale(raw: any): ScaleRow[] {
+  let list: any = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw || "[]");
+    } catch {
+      list = [];
+    }
+  }
+  const out: ScaleRow[] = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    const row = { gb: Number(r && r.gb), net: Number(r && r.net), send: Number(r && r.send), cost: Math.round(Number(r && r.cost) * 100) / 100 };
+    if (row.gb > 0 && Number.isInteger(row.net) && row.net > 0 && row.send > 0 && row.send <= 200 && row.cost > 0 && !out.some((x) => x.gb === row.gb)) out.push(row);
+  }
+  return out.sort((a, b) => a.gb - b.gb);
+}
+
+async function put(admin: any, rows: Record<string, string>) {
+  await admin.from("msp_settings").upsert(Object.entries(rows).map(([key, value]) => ({ key, value })), { onConflict: "key" });
+}
+
+// Spent since midnight (Ghana time is UTC). Unsure ones count as spent.
+export async function bmiSpentToday(admin: any): Promise<number> {
+  const day = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  const { data } = await admin.from("bmi_sends").select("cost, state").gte("created_at", day).in("state", ["started", "sent", "review"]);
+  return ((data || []) as any[]).reduce((a, r) => a + Number(r.cost || 0), 0);
+}
+
+export const queuedSince = (o: any) => new Date(o.queued_at || o.supplier_sent_at || o.created_at).getTime();
+const isQueued = (s: any) => /QUEUE/i.test(String(s || ""));
+
+export type BmiResult = { result: "sent" | "skipped" | "back" | "review" | "failed"; note: string; stop?: boolean };
+
+export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolean; userId?: string }): Promise<BmiResult> {
+  const skip = (note: string, stop = false): BmiResult => ({ result: "skipped", note, stop });
+  const s = await bmiSettings(admin);
+  const { data: o } = await admin.from("orders").select(FIELDS).eq("id", orderId).maybeSingle();
+  if (!o) return skip("Order not found.");
+  if ((o.supplier || "justice") !== "justice" || !/^mtn data$/i.test(String(o.product_name || "").trim())) return skip("Only normal MTN data orders.");
+  if (o.supplier_status !== "sent" || !isQueued(o.supplier_message) || !o.supplier_order_id) return skip("This order is not queued at Justice.");
+  const size = parseSizeGb(o.variant_name);
+  const row = size ? s.scale.find((r) => r.gb === size) : null;
+  if (!size || !row) return skip("No instant package is set for " + (size ? size + "GB" : "this size") + ".");
+  const phone = beneficiaryOf(o.custom_field_values);
+  if (!phone) return skip("No valid number on this order.");
+  if (!(opts && opts.now) && Date.now() - queuedSince(o) < s.minutes * 60000) return skip("Not queued long enough yet.");
+
+  const { data: refund } = await admin.from("refund_requests").select("id").eq("order_id", o.id).in("status", OPEN_REFUND).limit(1);
+  if (refund && refund.length) return skip("A refund is requested for this order.");
+
+  const unit = (await telecelSettings(admin)).gbUnit;
+  if (!unit) return skip("Save the size of 1GB in the Telecel settings first.", true);
+  if ((await bmiSpentToday(admin)) + row.cost > s.dayLimit + 0.001) return skip("Today's limit of GHS " + s.dayLimit.toFixed(2) + " is reached.", true);
+  const bal: any = await brosoleenBalance();
+  if (!bal.ok) return skip("Brosoleen balance could not be read: " + bal.message, true);
+  if (bal.cedis < row.cost) return skip("Brosoleen balance is GHS " + bal.cedis.toFixed(2) + ", this package costs GHS " + row.cost.toFixed(2) + ".", true);
+
+  // Justice's own word, right now
+  const oldId = String(o.supplier_order_id);
+  const g: any = await justiceGetOrder(oldId);
+  if (!g.ok) return skip("Could not reach Justice.", true);
+  if (!isQueued(g.status)) {
+    await syncOne(o);
+    return skip("No longer queued (now " + (g.status || "unknown") + ").");
+  }
+
+  // One row per order. A refused cancel may be tried again after 30 minutes.
+  const rec = {
+    order_id: o.id, order_number: o.order_number, from_gb: size, to_gb: row.send, network_id: row.net, cost: row.cost,
+    state: "started", note: null as string | null, by_user: (opts && opts.userId) || null, created_at: new Date().toISOString(), done_at: null,
+  };
+  const { error: dup } = await admin.from("bmi_sends").insert(rec);
+  if (dup) {
+    const { data: again } = await admin
+      .from("bmi_sends")
+      .update(rec)
+      .eq("order_id", o.id)
+      .eq("state", "not_cancelled")
+      .lt("created_at", new Date(Date.now() - 30 * 60000).toISOString())
+      .select("order_id");
+    if (!again || !again.length) return skip("Already tried for this order.");
+  }
+  const finish = (state: string, note: string) =>
+    admin.from("bmi_sends").update({ state, note: note.slice(0, 300), done_at: new Date().toISOString() }).eq("order_id", o.id);
+
+  const { data: claimed } = await admin
+    .from("orders")
+    .update({ supplier_status: "replacing", replace_started_at: new Date().toISOString() })
+    .eq("id", o.id)
+    .eq("supplier_status", "sent")
+    .eq("supplier_order_id", oldId)
+    .select("id");
+  if (!claimed || !claimed.length) {
+    await finish("not_cancelled", "The order was busy.");
+    return skip("The order is being changed by someone else.");
+  }
+  const write = (patch: any) => admin.from("orders").update({ ...patch, replace_started_at: null }).eq("id", o.id).eq("supplier_status", "replacing");
+
+  // 1) Cancel at Justice. Without a confirmed cancel, nothing is bought.
+  const c: any = await justiceCancelOrder(oldId);
+  if (c.outcome !== "cancelled") {
+    const look: any = await justiceGetOrder(oldId);
+    if (!(look.ok && /^CANCELL?ED$/i.test(String(look.status || "")))) {
+      await write({ supplier_status: "sent" });
+      await finish("not_cancelled", "Justice did not cancel: " + c.message);
+      return skip("Justice did not cancel it: " + c.message);
+    }
+  }
+  // From here the old Justice order is gone: if this stops midway, the admin must look
+  await admin.from("orders").update({ supplier_order_id: null, supplier_message: "Cancelled at Justice, sending instant package" }).eq("id", o.id).eq("supplier_status", "replacing");
+
+  // 2) Buy the instant package
+  const b: any = await brosoleenPlaceOrder({ phone, sizeGb: row.send, networkId: row.net, gbUnit: unit, reference: o.order_number + "-B" });
+  if (b.outcome === "sent") {
+    await write({
+      supplier: "brosoleen", supplier_status: "sent", supplier_order_id: b.id, supplier_message: b.status,
+      supplier_sent_at: new Date().toISOString(), queued_at: null,
+    });
+    await finish("sent", "");
+    console.log("bmi sent", o.order_number, size + "GB ->", row.send + "GB", row.cost);
+    if (s.customerSms) await tellCustomer(admin, o, size, row.send, phone);
+    return { result: "sent", note: row.send + "GB sent in place of " + size + "GB." };
+  }
+  if (b.outcome !== "rejected") {
+    await write({ supplier_status: "review", supplier_message: "Instant " + row.send + "GB: " + b.message + " Check Brosoleen before sending again." });
+    await finish("review", b.message);
+    return { result: "review", note: b.message, stop: true };
+  }
+
+  // 3) Brosoleen refused: the full order goes back to Justice
+  const why = "Brosoleen refused: " + b.message;
+  const hook = String(process.env.SITE_URL || "").replace(/\/+$/, "");
+  const j: any = await justicePlaceOrder({ phone, size, network: "MTN", callback: hook ? hook + "/api/justice/webhook" : undefined });
+  if (j.outcome === "sent") {
+    await write({ supplier_status: "sent", supplier_order_id: j.id, supplier_message: j.status, supplier_sent_at: new Date().toISOString(), queued_at: null });
+    await finish("back", why);
+    return { result: "back", note: why + " The order is back at Justice.", stop: true };
+  }
+  if (j.outcome === "rejected") {
+    // Paid and not sent: the normal automatic sending picks it up when Justice can take it
+    await write({ supplier_status: "failed", supplier_message: j.message, status: "paid" });
+    await finish("failed", why + " Justice: " + j.message);
+    return { result: "failed", note: why + " Justice also refused: " + j.message, stop: true };
+  }
+  await write({ supplier_status: "review", supplier_message: j.message + " Check Justice before sending again." });
+  await finish("review", why + " Justice: " + j.message);
+  return { result: "review", note: why + " " + j.message, stop: true };
+}
+
+// Tells the person who paid what was sent. Within one SMS, and without naming MTN.
+async function tellCustomer(admin: any, o: any, from: number, to: number, phone: string) {
+  try {
+    const { data: l } = await admin.from("paid_sms_log").select("phone").eq("order_number", o.order_number).maybeSingle();
+    const payer = normalizePhone(l && l.phone) || phone;
+    const { data: v } = await admin.from("profiles").select("phone").eq("id", o.vendor_id).maybeSingle();
+    await sendSms("233" + payer.slice(1), customerText(from, to, phone, ghanaLocal(v && v.phone) || ""), "bmi-" + o.order_number);
+  } catch (e: any) {
+    console.log("bmi customer SMS failed", o.order_number, e && e.message);
+  }
+}
+
+export function customerText(from: number, to: number, phone: string, vendor: string): string {
+  return "Your " + from + "GB order to " + phone + " was delayed by the network, so " + to + "GB instant data was sent in its place." + (vendor ? " Questions? Call " + vendor + "." : "");
+}
+
+// Called every minute by the database timer
+export async function runBmi(admin: any, timeMs = 35000): Promise<any> {
+  // A change that stopped midway: nobody can tell what was bought, so the admin looks
+  const { data: stuck } = await admin.from("bmi_sends").select("order_id").eq("state", "started").lt("created_at", new Date(Date.now() - 5 * 60000).toISOString()).limit(10);
+  for (const r of (stuck || []) as any[]) {
+    await admin
+      .from("orders")
+      .update({ supplier_status: "review", supplier_message: "Instant package stopped midway. Check Justice and Brosoleen before sending again.", replace_started_at: null })
+      .eq("id", r.order_id)
+      .eq("supplier_status", "replacing");
+    await admin.from("bmi_sends").update({ state: "review", note: "Stopped midway", done_at: new Date().toISOString() }).eq("order_id", r.order_id).eq("state", "started");
+  }
+
+  const s = await bmiSettings(admin);
+  if (!s.on || !s.scale.length) return { on: s.on, sent: 0 };
+  const started = Date.now();
+  const { data } = await admin
+    .from("orders")
+    .select(FIELDS)
+    .eq("supplier", "justice")
+    .eq("supplier_status", "sent")
+    .eq("product_name", "MTN DATA")
+    .ilike("supplier_message", "%queue%")
+    .gte("supplier_sent_at", s.since || new Date().toISOString())
+    .lte("supplier_sent_at", new Date(Date.now() - s.minutes * 60000).toISOString())
+    .order("supplier_sent_at", { ascending: true })
+    .limit(100);
+  const due = ((data || []) as any[]).filter((o) => {
+    const gb = parseSizeGb(o.variant_name);
+    return Date.now() - queuedSince(o) >= s.minutes * 60000 && !!gb && s.scale.some((r) => r.gb === gb);
+  });
+  if (!due.length) return { on: true, sent: 0 };
+  const { data: tried } = await admin.from("bmi_sends").select("order_id, state, created_at").in("order_id", due.map((o) => o.id));
+  const blocked = new Set(
+    ((tried || []) as any[]).filter((t) => t.state !== "not_cancelled" || Date.now() - Date.parse(t.created_at) < 30 * 60000).map((t) => t.order_id)
+  );
+  let sent = 0;
+  let note = "";
+  for (const o of due) {
+    if (blocked.has(o.id)) continue;
+    if (Date.now() - started > timeMs) break;
+    const r = await sendBmi(admin, o.id);
+    if (r.result === "sent") sent++;
+    else console.log("bmi", o.order_number, r.result, r.note);
+    if (r.stop) {
+      note = r.note;
+      // A refusal or an unclear answer switches it off; a low balance or the day limit only waits
+      if (r.result !== "skipped") await put(admin, { bmi_on: "off" });
+      break;
+    }
+  }
+  if (note !== s.note) await put(admin, { bmi_note: note });
+  return { on: true, sent, note };
+}
+
+// END OF FILE

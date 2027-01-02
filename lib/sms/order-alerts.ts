@@ -113,7 +113,13 @@ export async function alertVendor(orderId: string, kind: AlertKind): Promise<str
       .insert({ order_id: o.id, kind, vendor_id: o.vendor_id, phone: local });
     if (claimErr) return claimErr.code === "23505" ? "already sent" : "claim failed: " + claimErr.message;
 
-    const text = alertText(kind, String(o.order_number || ""), packLabel(o.product_name, o.variant_name));
+    // Served with another size from the instant packages: say the size that was really sent
+    let pack = packLabel(o.product_name, o.variant_name);
+    if (kind === "delivered" && o.supplier === "brosoleen") {
+      const { data: b } = await admin.from("bmi_sends").select("from_gb, to_gb").eq("order_id", o.id).eq("state", "sent").maybeSingle();
+      if (b) pack = Number(b.to_gb) + "GB for " + Number(b.from_gb) + "GB";
+    }
+    const text = alertText(kind, String(o.order_number || ""), pack);
     const ok = await withTimeout(sendSms("233" + local.slice(1), text, (kind === "delivered" ? "vd-" : "vq-") + o.id), 8000, false);
     await admin.from("vendor_order_sms").update({ sent: ok }).eq("order_id", o.id).eq("kind", kind);
     console.log("vendor " + kind + " SMS", o.id, ok ? "sent" : "not sent");

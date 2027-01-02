@@ -115,7 +115,12 @@ export async function brosoleenGetOrder(id: string) {
   if (r.kind !== "http") return { ok: false, message: r.message };
   const t = transactionIn(r.json, id);
   let status = "";
-  if (r.httpStatus < 300 && t) {
+  // Seen in real use: the transaction is the answer itself, and each order_items entry has the delivery status
+  const own = r.json && String(r.json.transaction_code || "") === id ? r.json : t;
+  const items: string[] = (own && Array.isArray(own.order_items) ? own.order_items : []).map((x: any) => String((x && x.status) || "").trim()).filter(Boolean);
+  if (r.httpStatus < 300 && items.length) {
+    status = items.find((x) => mapBrosoleenStatus(x) === "failed") || items.find((x) => mapBrosoleenStatus(x) === "pending") || items[0];
+  } else if (r.httpStatus < 300 && t) {
     for (const k of ["order_status", "delivery_status", "transaction_status", "status"]) {
       if (typeof t[k] === "string" && t[k].trim()) {
         status = t[k].trim();
