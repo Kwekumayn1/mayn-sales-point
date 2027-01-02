@@ -149,6 +149,8 @@ export async function brosoleenBalance() {
   const j = r.json;
   const box = (j && typeof j.data === "object" && j.data) || {};
   const v = (j && j.userConsoleWalletBalance) ?? box.userConsoleWalletBalance;
+  // Seen in real use: a successful answer with null when the wallet shows no money. Counted as zero, so nothing is bought.
+  if (r.httpStatus < 300 && v === null && /success/i.test(String(j.status || ""))) return { ok: true, cedis: 0 };
   // The amount can come as 1234.5, "1,234.50" or "GHS 1,234.50"
   const m = (typeof v === "number" || typeof v === "string") ? String(v).trim().match(/^(?:GHS|GH\S|\u20B5)?\s*(-?[\d,]+(?:\.\d+)?)$/i) : null;
   const cedis = m ? Number(m[1].replace(/,/g, "")) : NaN;
