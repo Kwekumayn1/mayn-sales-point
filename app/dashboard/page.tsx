@@ -46,6 +46,7 @@ const ADMIN_ACTIONS: Action[] = [
   { href: "/dashboard/admin/ussd-prices", label: "USSD prices", icon: "📞" },
   { href: "/dashboard/admin/sms-provider", label: "SMS provider", icon: "📡" },
   { href: "/dashboard/admin/justice", label: "Supplier orders", icon: "🚚" },
+  { href: "/dashboard/admin/audio", label: "Audio guides", icon: "🔊" },
   { href: "/dashboard/admin/payments", label: "Payment provider", icon: "🔁" },
   { href: "/dashboard/admin/team", label: "Team prices", icon: "👑" },
   { href: "/dashboard/admin/affiliates", label: "Affiliate prices", icon: "🤝" },

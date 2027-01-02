@@ -22,6 +22,8 @@ export async function POST(request: Request) {
   const admin: any = createAdminClient();
   const { data: me } = await admin.from("profiles").select("role").eq("id", u.user.id).maybeSingle();
   const isAdmin = !!me && (me.role === "admin" || me.role === "super_admin");
+  // Vendors now replace the number or send BMI instead. Admins can still refund.
+  if (!isAdmin) return NextResponse.json({ ok: false, message: "Refunds are replaced by BMI. Replace the number, or send the order as BMI." });
   const r = await requestRefund({
     orderNumber,
     code: String(body.code || ""),

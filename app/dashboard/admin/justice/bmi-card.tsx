@@ -100,7 +100,7 @@ export default function BmiCard() {
   return (
     <div className="mt-3 rounded-2xl border border-line bg-white p-4">
       <p className="text-xs text-ink/50">Instant MTN packages for orders queued too long</p>
-      <p className={"mt-1 text-xl font-semibold " + (s.on ? "text-leaf" : "text-red-600")}>{s.on ? "ON" : "OFF"}</p>
+      <p className={"mt-1 text-xl font-semibold " + (s.on ? "text-leaf" : "text-red-600")}>Automatic: {s.on ? "ON" : "OFF"}</p>
       <p className="mt-1 text-sm text-ink">
         Spent today: {money(d.spent)} of {money(s.dayLimit)}. Brosoleen balance: {d.balance.ok ? money(d.balance.cedis) : "could not be read"}.
       </p>
@@ -110,6 +110,9 @@ export default function BmiCard() {
       {s.note ? <p className="mt-2 rounded-xl bg-amber-50 p-2 text-sm text-amber-900">{s.on ? "Waiting" : "Stopped"}: {s.note}</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">
         <button className={btn} disabled={busy || (!s.on && dirty)} onClick={toggle}>{s.on ? "Turn off" : "Turn on"}</button>
+        <button className={btn} disabled={busy} onClick={() => run({ action: "vendor", on: !s.vendor }, s.vendor ? "Vendors can no longer send BMI." : "Vendors can send BMI from My Orders.")}>
+          Vendors can send BMI: {s.vendor ? "ON" : "OFF"}
+        </button>
         <button className={btn} onClick={() => setOpen(!open)}>{open ? "Hide table" : "Set packages"}</button>
       </div>
 

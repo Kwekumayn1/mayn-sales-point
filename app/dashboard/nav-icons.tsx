@@ -80,6 +80,7 @@ const BY_HREF: Record<string, string> = {
   "/dashboard/admin/check-payments": "cardcheck",
   "/dashboard/admin/payments": "swap",
   "/dashboard/admin/justice": "truck",
+  "/dashboard/admin/audio": "bell",
   "/dashboard/admin/muviin": "bolt",
   "/dashboard/admin/listings": "layers",
   "/dashboard/admin/export": "download",

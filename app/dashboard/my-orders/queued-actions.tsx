@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-// Actions on a queued MTN order (shown 7 hours after it was queued):
-//   Replace number  -> cancel at Justice and resend the same order to another MTN number
-//   Request refund  -> admin cancels at Justice, takes back every share and refunds the payer
-// Orders whose customer got a payment SMS need that SMS code first (customer consent).
+// Actions on a queued MTN order:
+//   Send as BMI     -> after the admin's waiting time: cancel the queue and send a smaller, faster package
+//   Replace number  -> after 7 hours: cancel the queue and resend the same order to another MTN number
+// Replacing needs the customer's SMS code first. BMI goes to the same number, so the vendor only
+// confirms that the customer agreed to the smaller size.
 const WAIT_MS = 7 * 60 * 60 * 1000;
 
 function clock(ms: number): string {
@@ -35,13 +36,14 @@ export default function QueuedActions(props: {
   refundStatus: string | null;
   refundNote: string | null;
   deliveredBefore?: boolean;
-  refundPossible?: boolean;
-  refundsPaused?: boolean;
+  size: number;
+  bmi: { minutes: number; packs: Record<string, number> } | null;
   onDone: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
-  const [mode, setMode] = useState<"" | "replace" | "refund">("");
+  const [mode, setMode] = useState<"" | "replace" | "bmi">("");
   const [code, setCode] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [codeOk, setCodeOk] = useState(false);
   const [a, setA] = useState("");
   const [b, setB] = useState("");
@@ -78,25 +80,12 @@ export default function QueuedActions(props: {
     );
   }
 
-  const opensAt = props.queuedAt ? new Date(props.queuedAt).getTime() + WAIT_MS : 0;
-  const rejected =
-    st === "rejected" ? (
-      <p className="mt-2 text-xs font-bold text-red-700">Refund rejected{props.refundNote ? ": " + props.refundNote : "."}</p>
-    ) : null;
-
-  if (opensAt > now) {
-    const mins = Math.ceil((opensAt - now) / 60000);
-    return (
-      <div>
-        {flag}
-        {rejected}
-        <p className="mt-2 rounded-lg bg-white p-2 text-xs font-semibold text-ink">
-          Many queued orders clear by themselves. Replace number and refund open at {clock(opensAt)} (in {mins} min) if
-          it is still queued.
-        </p>
-      </div>
-    );
-  }
+  const from = props.queuedAt ? new Date(props.queuedAt).getTime() : 0;
+  const opensAt = from ? from + WAIT_MS : 0;
+  const canReplace = opensAt <= now;
+  const bmiGb = props.bmi && props.size ? Number(props.bmi.packs[props.size] || 0) : 0;
+  const bmiAt = props.bmi && from ? from + props.bmi.minutes * 60000 : 0;
+  const canBmi = bmiGb > 0 && bmiAt <= now;
 
   const unlocked = !props.needsCode || codeOk;
 
@@ -136,21 +125,16 @@ export default function QueuedActions(props: {
     setBusy(false);
   }
 
-  async function doRefund() {
+  async function doBmi() {
     setMsg(null);
-    if (
-      !window.confirm(
-        "Refund this order?\n\nThe order is cancelled at once and the profit you and your uplines earned on it is taken back from your wallets now."
-      )
-    )
-      return;
+    if (!agreed) return setMsg({ ok: false, text: "Ask your customer first, then tick the box." });
     setBusy(true);
     try {
-      const j = await post("/api/orders/refund", { order_number: props.orderNumber, code });
+      const j = await post("/api/orders/bmi", { action: "send", order_number: props.orderNumber, size: bmiGb });
       setMsg({ ok: !!j.ok, text: String(j.message || "Something went wrong. Please try again.") });
       if (j.ok) props.onDone();
     } catch (e) {
-      setMsg({ ok: false, text: "Network problem. Please try again." });
+      setMsg({ ok: false, text: "Network problem. Refresh the page before trying again." });
     }
     setBusy(false);
   }
@@ -166,22 +150,25 @@ export default function QueuedActions(props: {
     return (
       <div>
         {flag}
-        {rejected}
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button onClick={() => setMode("replace")} className={btn + " bg-amber-500"}>
-            Replace number
-          </button>
-          {props.refundPossible && !props.refundsPaused ? (
-            <button onClick={() => setMode("refund")} className={btn + " bg-red-600"}>
-              Request refund
-            </button>
-          ) : null}
-        </div>
-        {props.refundsPaused ? (
-          <p className="mt-2 text-xs font-semibold text-ink">Refunds are paused for now. You can replace the number instead.</p>
-        ) : !props.refundPossible ? (
-          <p className="mt-2 text-xs font-semibold text-ink">
-            Cash refund isn&apos;t available for this order. You can replace the number instead.
+        {canBmi || canReplace ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {canBmi ? (
+              <button onClick={() => setMode("bmi")} className={btn + " bg-indigo"}>
+                Send as BMI ({bmiGb}GB)
+              </button>
+            ) : null}
+            {canReplace ? (
+              <button onClick={() => setMode("replace")} className={btn + " bg-amber-500"}>
+                Replace number
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {!canReplace || (bmiGb > 0 && !canBmi) ? (
+          <p className="mt-2 rounded-lg bg-white p-2 text-xs font-semibold text-ink">
+            Many queued orders clear by themselves. If it is still queued:
+            {bmiGb > 0 && !canBmi ? " BMI opens at " + clock(bmiAt) + "." : ""}
+            {!canReplace ? " Replace number opens at " + clock(opensAt) + "." : ""}
           </p>
         ) : null}
       </div>
@@ -190,7 +177,31 @@ export default function QueuedActions(props: {
 
   return (
     <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-white p-3 text-ink">
-      {!unlocked ? (
+      {mode === "bmi" ? (
+        <>
+          <p className="text-sm font-extrabold">Can&apos;t wait for UP2U verification? Send it as BMI</p>
+          <p className="text-xs">
+            BMI is a private MTN package that skips the wait. It costs more, so this {props.size}GB order becomes{" "}
+            <b>{bmiGb}GB</b>.
+          </p>
+          <ul className="list-disc space-y-1 pl-4 text-xs">
+            <li>It arrives in several SMS: the data, plus a 50% bonus.</li>
+            <li>Ask your customer to dial <b>*124#</b> before and after, and compare the MB.</li>
+            <li>Once sent, it can&apos;t be changed.</li>
+          </ul>
+          <label className="flex items-start gap-2 text-xs font-bold">
+            <input type="checkbox" className="mt-0.5" checked={agreed} onChange={(e: any) => setAgreed(e.target.checked)} />
+            My customer agrees to receive {bmiGb}GB and has checked *124#.
+          </label>
+          {message}
+          <div className="flex gap-2">
+            <button onClick={() => void doBmi()} disabled={busy || !agreed || !bmiGb} className={btn + " bg-indigo"}>
+              {busy ? "Sending..." : "Send " + bmiGb + "GB BMI"}
+            </button>
+            {closeBtn}
+          </div>
+        </>
+      ) : !unlocked ? (
         <>
           <p className="text-xs font-bold">Customer&apos;s code</p>
           <p className="text-xs text-ink/70">Ask the customer for the 6-digit code in their payment SMS. It is only sent to the customer.</p>
@@ -210,7 +221,7 @@ export default function QueuedActions(props: {
             {closeBtn}
           </div>
         </>
-      ) : mode === "replace" ? (
+      ) : (
         <>
           <p className="text-xs font-bold">New MTN number for this order</p>
           <input inputMode="numeric" value={a} onChange={(e: any) => setA(e.target.value)} placeholder="New MTN number" className={field} />
@@ -219,22 +230,6 @@ export default function QueuedActions(props: {
           <div className="flex gap-2">
             <button onClick={() => void doReplace()} disabled={busy} className={btn + " bg-amber-500"}>
               {busy ? "Replacing..." : "Replace now"}
-            </button>
-            {closeBtn}
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-xs font-bold">Request a cash refund</p>
-          <p className="text-xs text-ink/70">
-            The order is cancelled straight away and the profit earned on it is taken back from you and your uplines.
-            The admin then sends the order price to the number that paid (Buy for Customer orders go back to your
-            purchase wallet at once).
-          </p>
-          {message}
-          <div className="flex gap-2">
-            <button onClick={() => void doRefund()} disabled={busy} className={btn + " bg-red-600"}>
-              {busy ? "Sending..." : "Request refund"}
             </button>
             {closeBtn}
           </div>

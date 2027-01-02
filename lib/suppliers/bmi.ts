@@ -17,9 +17,9 @@ import { sendSms } from "@/lib/sms/provider";
 import { ghanaLocal } from "@/lib/phone";
 
 export type ScaleRow = { gb: number; net: number; send: number; cost: number };
-export type BmiSettings = { on: boolean; minutes: number; dayLimit: number; since: string; note: string; customerSms: boolean; scale: ScaleRow[] };
+export type BmiSettings = { on: boolean; minutes: number; dayLimit: number; since: string; note: string; customerSms: boolean; vendor: boolean; balance: number; scale: ScaleRow[] };
 
-const KEYS = ["bmi_on", "bmi_minutes", "bmi_day_limit", "bmi_scale", "bmi_since", "bmi_note", "bmi_customer_sms"];
+const KEYS = ["bmi_on", "bmi_minutes", "bmi_day_limit", "bmi_scale", "bmi_since", "bmi_note", "bmi_customer_sms", "bmi_vendor", "bmi_balance"];
 const FIELDS =
   "id, order_number, vendor_id, status, product_name, variant_name, custom_field_values, supplier, supplier_status, supplier_order_id, supplier_message, queued_at, supplier_sent_at, created_at";
 
@@ -33,6 +33,8 @@ export async function bmiSettings(admin: any): Promise<BmiSettings> {
     since: get("bmi_since"),
     note: get("bmi_note"),
     customerSms: get("bmi_customer_sms") === "on",
+    vendor: get("bmi_vendor") === "on", // vendors may send it themselves from My Orders
+    balance: Number(get("bmi_balance")) || 0, // last Brosoleen balance seen, only to hide what cannot be bought
     scale: cleanScale(get("bmi_scale")),
   };
 }
@@ -71,7 +73,7 @@ const isQueued = (s: any) => /QUEUE/i.test(String(s || ""));
 
 export type BmiResult = { result: "sent" | "skipped" | "back" | "review" | "failed"; note: string; stop?: boolean };
 
-export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolean; userId?: string }): Promise<BmiResult> {
+export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolean; userId?: string; expect?: number }): Promise<BmiResult> {
   const skip = (note: string, stop = false): BmiResult => ({ result: "skipped", note, stop });
   const s = await bmiSettings(admin);
   const { data: o } = await admin.from("orders").select(FIELDS).eq("id", orderId).maybeSingle();
@@ -81,6 +83,7 @@ export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolea
   const size = parseSizeGb(o.variant_name);
   const row = size ? s.scale.find((r) => r.gb === size) : null;
   if (!size || !row) return skip("No instant package is set for " + (size ? size + "GB" : "this size") + ".");
+  if (opts && opts.expect && opts.expect !== row.send) return skip("The package for this size has just changed. Refresh the page and try again.");
   const phone = beneficiaryOf(o.custom_field_values);
   if (!phone) return skip("No valid number on this order.");
   if (!(opts && opts.now) && Date.now() - queuedSince(o) < s.minutes * 60000) return skip("Not queued long enough yet.");
@@ -187,6 +190,43 @@ export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolea
   return { result: "review", note: why + " " + j.message, stop: true };
 }
 
+// The balance is kept so vendors are only offered what can be bought
+export async function saveBmiBalance(admin: any): Promise<void> {
+  const b: any = await brosoleenBalance();
+  if (b.ok) await put(admin, { bmi_balance: String(b.cedis) });
+}
+
+// What vendors may send right now: bought size -> BMI size
+export async function bmiOffer(admin: any): Promise<{ minutes: number; packs: Record<string, number> }> {
+  const s = await bmiSettings(admin);
+  const packs: Record<string, number> = {};
+  if (s.vendor && s.scale.length) {
+    const left = Math.min(s.balance, s.dayLimit - (await bmiSpentToday(admin)));
+    for (const r of s.scale) if (r.cost <= left + 0.001) packs[r.gb] = r.send;
+  }
+  return { minutes: s.minutes, packs };
+}
+
+// A vendor sends one of THEIR queued orders as BMI. Supplier names, prices and balances stay with the admin.
+export async function vendorBmi(admin: any, p: { orderNumber: string; expect: number; userId: string }): Promise<{ ok: boolean; message: string }> {
+  const later = "BMI is not available right now. The order is still in the normal queue. Please try again later.";
+  const { data: o } = await admin.from("orders").select("id, vendor_id").eq("order_number", p.orderNumber).maybeSingle();
+  if (!o || o.vendor_id !== p.userId) return { ok: false, message: "Order not found." };
+  if (!(p.expect > 0)) return { ok: false, message: "Refresh the page and try again." };
+  if (!(await bmiSettings(admin)).vendor) return { ok: false, message: later };
+  const r = await sendBmi(admin, o.id, { userId: p.userId, expect: p.expect });
+  console.log("vendor bmi", p.orderNumber, r.result, r.note);
+  if (r.result === "sent") return { ok: true, message: p.expect + "GB BMI is on its way. Ask your customer to wait for all the SMS, then dial *124#." };
+  if (r.result !== "skipped") {
+    // Refused or unclear at the supplier: stop it for everyone until the admin has looked
+    await put(admin, { bmi_on: "off", bmi_vendor: "off", bmi_note: r.note });
+    return { ok: false, message: r.result === "review" ? "We could not confirm this BMI. The admin will check it. Please do not buy again for this number." : later };
+  }
+  if (r.stop) return { ok: false, message: later };
+  if (/Justice did not cancel/.test(r.note)) return { ok: false, message: "This order cannot be switched right now. Nothing was changed. Please try again in 30 minutes." };
+  return { ok: false, message: r.note.replace(/ at Justice/g, "") };
+}
+
 // Tells the person who paid what was sent. Within one SMS, and without naming MTN.
 async function tellCustomer(admin: any, o: any, from: number, to: number, phone: string) {
   try {
@@ -250,7 +290,7 @@ export async function runBmi(admin: any, timeMs = 35000): Promise<any> {
     if (r.stop) {
       note = r.note;
       // A refusal or an unclear answer switches it off; a low balance or the day limit only waits
-      if (r.result !== "skipped") await put(admin, { bmi_on: "off" });
+      if (r.result !== "skipped") await put(admin, { bmi_on: "off", bmi_vendor: "off" });
       break;
     }
   }

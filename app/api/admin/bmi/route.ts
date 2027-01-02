@@ -46,6 +46,9 @@ export async function POST(request: Request) {
         : { bmi_on: "off" }
     );
     if (e) return bad(e, 500);
+  } else if (body.action === "vendor") {
+    const e = await save(body.on ? { bmi_vendor: "on", bmi_note: "" } : { bmi_vendor: "off" });
+    if (e) return bad(e, 500);
   } else if (body.action === "prices") {
     const c: any = await brosoleenCatalog();
     if (!c.ok) return bad(c.message);
@@ -68,6 +71,7 @@ export async function POST(request: Request) {
     admin.from("orders").select("id, order_number, variant_name, base_price, queued_at, supplier_sent_at, created_at").eq("supplier", "justice").eq("supplier_status", "sent").eq("product_name", "MTN DATA").ilike("supplier_message", "%queue%").order("supplier_sent_at", { ascending: false }).limit(300),
     admin.from("bmi_sends").select("order_number, from_gb, to_gb, cost, state, note, created_at").order("created_at", { ascending: false }).limit(15),
   ]);
+  if (balance.ok) await save({ bmi_balance: String((balance as any).cedis) });
   let packages: any[] = [];
   try {
     const raw = JSON.parse(String((cat.data && cat.data.value) || "{}"));

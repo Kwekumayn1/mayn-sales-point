@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import QueuedActions from "./queued-actions";
+import AudioGuides from "./audio-guides";
+import { parseSizeGb } from "@/lib/suppliers/justice";
 import { mtnNoticeFor, type MtnNotice } from "./mtn-notice";
 
 function label(s: string): string {
@@ -71,6 +73,8 @@ export default function MyOrdersPage() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [notes, setNotes] = useState<Record<string, any>>({});
+  const [guides, setGuides] = useState<any[]>([]); // audio the admin attached to queued orders
+  const [bmi, setBmi] = useState<any>(null); // BMI sizes vendors may send now
   const [instant, setInstant] = useState<Record<string, any>>({}); // queued too long: served with an instant package
   const [replaced, setReplaced] = useState<Record<string, any>>({});
   const [needsCode, setNeedsCode] = useState<Record<string, boolean>>({});
@@ -116,6 +120,16 @@ export default function MyOrdersPage() {
       const map: Record<string, any> = {};
       (res && res.data ? res.data : []).forEach((n: any) => (map[n.order_id] = n));
       setNotes(map);
+      if (Object.values(map).some((n: any) => /QUEUE/i.test(String(n.supplier_message || "")))) {
+        const [g, b]: any[] = await Promise.all([
+          supabase.from("audio_guides").select("id, title, language, url").eq("active", true).order("sort_order").order("created_at"),
+          fetch("/api/orders/bmi", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "offer" }) })
+            .then((x) => x.json())
+            .catch(() => null),
+        ]);
+        setGuides((g && g.data) || []);
+        setBmi(b && b.packs ? b : null);
+      }
     } else setNotes({});
     // Orders served with an instant package of another size
     if (all.length) {
@@ -258,10 +272,7 @@ export default function MyOrdersPage() {
                   Please ask your customer to be patient during the verification period, or speak to the admin about
                   this order.
                 </p>
-                <p className="mt-1 font-semibold">
-                  Customer can&apos;t wait? After 7 hours in the queue you can replace the number with another MTN
-                  number (the same order is resent), or request a cash refund.
-                </p>
+                <AudioGuides guides={guides} />
                 <QueuedActions
                   orderNumber={r.order_number}
                   needsCode={!!needsCode[r.order_id]}
@@ -269,8 +280,8 @@ export default function MyOrdersPage() {
                   refundStatus={qinfo[r.order_id] ? qinfo[r.order_id].refund_status : null}
                   refundNote={qinfo[r.order_id] ? qinfo[r.order_id].refund_note : null}
                   deliveredBefore={!!(qinfo[r.order_id] && qinfo[r.order_id].delivered_before)}
-                  refundPossible={!!(qinfo[r.order_id] && qinfo[r.order_id].refund_possible)}
-                  refundsPaused={!!(qinfo[r.order_id] && qinfo[r.order_id].refunds_paused)}
+                  size={parseSizeGb(r.item) || 0}
+                  bmi={bmi}
                   onDone={() => void syncAndReload()}
                 />
               </div>
