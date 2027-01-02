@@ -17,6 +17,7 @@ import {
   mapMuviinStatus,
 } from "@/lib/suppliers/muviin";
 import { mapMoolreSale, moolreBuyAirtime, moolreBuyData, moolreSaleStatus, networkKey } from "@/lib/suppliers/moolre-sales";
+import { partsStatus } from "@/lib/suppliers/bmi-parts";
 import { brosoleenGetOrder, brosoleenPlaceOrder, mapBrosoleenStatus, telecelSettings } from "@/lib/suppliers/brosoleen";
 import { alertVendor } from "@/lib/sms/order-alerts";
 
@@ -288,9 +289,19 @@ export async function syncOne(order: any) {
     if (!got.ok) return { ok: false, note: got.message };
     mapped = mapXpresStatus(got.status);
   } else if (supplier === "brosoleen") {
-    got = await brosoleenGetOrder(order.supplier_order_id);
+    // BMI orders can be several packages: one status for all of them
+    got = (await partsStatus(admin, order.id, order.supplier_order_id)) || (await brosoleenGetOrder(order.supplier_order_id));
     if (!got.ok) return { ok: false, note: got.message };
-    mapped = mapBrosoleenStatus(got.status);
+    if (got.mapped === "partly") {
+      await admin
+        .from("orders")
+        .update({ supplier_status: "review", supplier_message: "BMI partly sent: " + got.status + ". Finish it under Instant MTN packages." })
+        .eq("id", order.id)
+        .eq("supplier_status", "sent");
+      await admin.from("bmi_sends").update({ state: "part", note: got.status }).eq("order_id", order.id);
+      return { ok: true, note: got.status, mapped: "pending" };
+    }
+    mapped = got.mapped || mapBrosoleenStatus(got.status);
   } else {
     got = await justiceGetOrder(order.supplier_order_id);
     if (!got.ok) return { ok: false, note: got.message };

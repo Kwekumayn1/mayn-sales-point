@@ -15,12 +15,30 @@ async function api(body: any): Promise<any> {
 
 const money = (n: any) => "GHS " + Number(n || 0).toFixed(2);
 const STATE: Record<string, string> = {
-  started: "working", sent: "sent", back: "refused, back at Justice", failed: "refused by both", review: "needs your check", not_cancelled: "Justice did not cancel",
+  started: "working", sent: "sent", back: "refused, back at Justice", failed: "refused by both", review: "needs your check", not_cancelled: "Justice did not cancel", part: "partly sent",
 };
+
+type Pack = { net: number; gb: number; price: number };
+const MAX_PARTS = 4;
+const sum = (list: Pack[], k: "gb" | "price") => Math.round(list.reduce((a, p) => a + p[k], 0) * 100) / 100;
+
+// The most GB that fits within a price, using up to 4 packages (then the cheapest way, in the fewest packages)
+function bestFit(packs: Pack[], price: number): Pack[] {
+  let best: Pack[] = [];
+  const walk = (from: number, got: Pack[]) => {
+    const gb = sum(got, "gb");
+    const was = sum(best, "gb");
+    if (gb > was || (gb === was && sum(got, "price") + got.length / 1000 < sum(best, "price") + best.length / 1000)) best = got;
+    if (got.length === MAX_PARTS) return;
+    for (let i = from; i < packs.length; i++) if (sum(got, "price") + packs[i].price <= price + 0.001) walk(i, [...got, packs[i]]);
+  };
+  walk(0, []);
+  return [...best].sort((a, b) => b.gb - a.gb);
+}
 
 export default function BmiCard() {
   const [d, setD] = useState<any>(null);
-  const [rows, setRows] = useState<Record<string, { key: string; cost: string }>>({});
+  const [rows, setRows] = useState<Record<string, Pack[]>>({});
   const [minutes, setMinutes] = useState("60");
   const [limit, setLimit] = useState("200");
   const [sms, setSms] = useState(false);
@@ -33,8 +51,8 @@ export default function BmiCard() {
   function fill(r: any, keepForm: boolean) {
     setD(r);
     if (keepForm) return;
-    const m: Record<string, { key: string; cost: string }> = {};
-    (r.settings.scale || []).forEach((x: any) => (m[x.gb] = { key: x.net + ":" + x.send, cost: String(x.cost) }));
+    const m: Record<string, Pack[]> = {};
+    (r.settings.scale || []).forEach((x: any) => (m[x.gb] = x.parts.map((p: any) => ({ net: p.net, gb: p.gb, price: p.cost }))));
     setRows(m);
     setMinutes(String(r.settings.minutes));
     setLimit(String(r.settings.dayLimit));
@@ -60,24 +78,29 @@ export default function BmiCard() {
   const s = d.settings;
   const btn = "rounded-pill border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50";
   const inp = "rounded-xl border border-line bg-white px-2 py-1.5 text-sm";
-  const packs: any[] = d.packages || [];
-  const nets = Array.from(new Set(packs.map((p) => p.name))) as string[];
+  const packs: Pack[] = d.packages || [];
   const saved = new Map<number, any>((s.scale || []).map((x: any) => [x.gb, x]));
   const ready = (d.waiting || []).filter((w: any) => w.minutes >= s.minutes && saved.has(w.gb));
   const readyCost = ready.reduce((a: number, w: any) => a + Number(saved.get(w.gb).cost), 0);
 
-  function pick(gb: number, key: string) {
-    const p = packs.find((x) => x.net + ":" + x.gb === key);
-    setRows({ ...rows, [gb]: { key, cost: p ? String(p.price) : "" } });
+  function put(next: Record<string, Pack[]>) {
+    setRows({ ...rows, ...next });
     setDirty(true);
   }
 
   function save() {
     const scale = Object.entries(rows)
-      .filter(([, r]) => r.key)
-      .map(([gb, r]) => ({ gb: Number(gb), net: Number(r.key.split(":")[0]), send: Number(r.key.split(":")[1]), cost: Number(r.cost) }));
-    if (scale.some((r) => !(r.cost > 0))) return setMsg("Error: Enter the cost for every package you chose.");
+      .filter(([, list]) => list.length > 0)
+      .map(([gb, list]) => ({ gb: Number(gb), parts: list.map((p) => ({ net: p.net, gb: p.gb, cost: p.price })) }));
     void run({ action: "save", scale, minutes, dayLimit: limit, customerSms: sms }, "Saved.");
+  }
+
+  function finish(x: any) {
+    const unsure = (x.parts || []).some((p: any) => p.state === "unsure");
+    const ask = unsure
+      ? "One package is NOT SURE. Open Brosoleen and check whether it was sent to this number.\n\nOK = it was NOT sent there, buy it now\nCancel = stop"
+      : "Buy only the missing part of " + x.order_number + " from Brosoleen now?";
+    if (window.confirm(ask)) void run({ action: "finish", id: x.order_id, unsureToo: unsure }, "Done.");
   }
 
   function toggle() {
@@ -118,38 +141,64 @@ export default function BmiCard() {
 
       {open && (
         <div className="mt-4">
-          <p className="text-sm text-ink">Choose what to send for each size. A size left on &quot;Keep waiting&quot; is never touched.</p>
+          <p className="text-sm text-ink">
+            Add one or more BMI packages for each size until they match the price. A size with no package keeps waiting.
+          </p>
+          <button
+            className={btn + " mt-2"}
+            disabled={busy || !packs.length}
+            onClick={() => put(Object.fromEntries((d.sizes || []).map((v: any) => [v.gb, bestFit(packs, v.price)])))}
+          >
+            Fill all sizes for me
+          </button>
           <div className="mt-2 space-y-2">
             {(d.sizes || []).map((v: any) => {
-              const r = rows[v.gb] || { key: "", cost: "" };
-              const gap = Math.round((v.price - Number(r.cost || 0)) * 100) / 100;
+              const list = rows[v.gb] || [];
+              const cost = sum(list, "price");
+              const gap = Math.round((v.price - cost) * 100) / 100;
               return (
                 <div key={v.gb} className="rounded-xl border border-line p-2">
                   <p className="text-sm font-semibold text-ink">{v.gb}GB bought (your price {money(v.price)})</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <select aria-label={"Instant package for " + v.gb + "GB"} className={inp + " min-w-0 max-w-full"} value={r.key} onChange={(e) => pick(v.gb, e.target.value)}>
-                      <option value="">Keep waiting</option>
-                      {r.key && !packs.some((p) => p.net + ":" + p.gb === r.key) && <option value={r.key}>{r.key.split(":")[1]}GB (saved)</option>}
-                      {nets.map((n) => (
-                        <optgroup key={n} label={n}>
-                          {packs.filter((p) => p.name === n).map((p) => (
-                            <option key={p.net + ":" + p.gb} value={p.net + ":" + p.gb}>{p.gb}GB - {money(p.price)}</option>
-                          ))}
-                        </optgroup>
+                  {list.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {list.map((p, i) => (
+                        <button
+                          key={i}
+                          aria-label={"Remove " + p.gb + "GB"}
+                          className="rounded-pill bg-indigo px-3 py-1.5 text-xs font-semibold text-white"
+                          onClick={() => put({ [v.gb]: list.filter((_, n) => n !== i) })}
+                        >
+                          {p.gb}GB - {p.price.toFixed(2)} &times;
+                        </button>
                       ))}
-                    </select>
-                    {r.key && (
-                      <label className="text-xs text-ink/60">
-                        Cost{" "}
-                        <input className={inp + " w-20"} inputMode="decimal" value={r.cost} onChange={(e) => { setRows({ ...rows, [v.gb]: { ...r, cost: e.target.value } }); setDirty(true); }} />
-                      </label>
-                    )}
-                  </div>
-                  {r.key && Number(r.cost) > 0 && (
-                    <p className={"mt-1 text-xs font-semibold " + (gap < 0 ? "text-red-700" : "text-leaf")}>
-                      {gap < 0 ? "You lose " + money(-gap) + " on each" : "You keep " + money(gap) + " on each"}
-                    </p>
+                    </div>
                   )}
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {list.length < MAX_PARTS && (
+                      <select
+                        aria-label={"Add a package for " + v.gb + "GB"}
+                        className={inp + " min-w-0 max-w-full"}
+                        value=""
+                        onChange={(e) => {
+                          const p = packs.find((x) => x.net + ":" + x.gb === e.target.value);
+                          if (p) put({ [v.gb]: [...list, p] });
+                        }}
+                      >
+                        <option value="">{list.length ? "+ Add another" : "+ Add a package"}</option>
+                        {packs.map((p) => (
+                          <option key={p.net + ":" + p.gb} value={p.net + ":" + p.gb}>
+                            {p.gb}GB - {money(p.price)}{p.price <= gap + 0.001 ? "" : " (over by " + (p.price - gap).toFixed(2) + ")"}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button className={btn} onClick={() => put({ [v.gb]: bestFit(packs, v.price) })}>Best fit</button>
+                  </div>
+                  <p className={"mt-2 text-xs font-semibold " + (!list.length ? "text-ink/60" : gap < 0 ? "text-red-700" : "text-leaf")}>
+                    {!list.length
+                      ? "Keeps waiting"
+                      : "Customer gets " + sum(list, "gb") + "GB. Cost " + money(cost) + ". " + (gap < 0 ? "You lose " + money(-gap) : "You keep " + money(gap)) + " on each."}
+                  </p>
                 </div>
               );
             })}
@@ -176,6 +225,9 @@ export default function BmiCard() {
           {d.last.map((x: any) => (
             <p key={x.order_number}>
               {x.order_number}: {Number(x.from_gb)}GB to {Number(x.to_gb)}GB, {money(x.cost)}, {STATE[x.state] || x.state}{x.note ? " (" + x.note + ")" : ""}
+              {x.state === "part" && (
+                <button className={btn + " ml-2"} disabled={busy} onClick={() => finish(x)}>Send the missing part</button>
+              )}
             </p>
           ))}
         </div>

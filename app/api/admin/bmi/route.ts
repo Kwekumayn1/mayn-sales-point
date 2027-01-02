@@ -3,10 +3,18 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { brosoleenBalance, brosoleenCatalog } from "@/lib/suppliers/brosoleen";
 import { parseSizeGb } from "@/lib/suppliers/justice";
-import { bmiSettings, bmiSpentToday, cleanScale, queuedSince, sendBmi } from "@/lib/suppliers/bmi";
+import { bmiSettings, bmiSpentToday, cleanScale, finishBmi, queuedSince, sendBmi } from "@/lib/suppliers/bmi";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+// The BMI packages in Brosoleen's list. The other MTN kinds there are not BMI (U2U waits for the same check).
+function bmiPackages(raw: any): { net: number; gb: number; price: number }[] {
+  return (Array.isArray(raw && raw.packages) ? raw.packages : [])
+    .filter((p: any) => /bmi/i.test(String(p.network || "")) && Number(p.volume) >= 1 && Number(p.console_price) > 0)
+    .map((p: any) => ({ net: Number(p.network_id), gb: Number(p.volume), price: Number(p.console_price) }))
+    .sort((a: any, b: any) => a.gb - b.gb);
+}
 
 // Admin: instant MTN packages for orders queued too long. Only "one" buys something right away.
 export async function POST(request: Request) {
@@ -52,12 +60,21 @@ export async function POST(request: Request) {
   } else if (body.action === "prices") {
     const c: any = await brosoleenCatalog();
     if (!c.ok) return bad(c.message);
-    const e = await save({ brosoleen_catalog: JSON.stringify(c.raw).slice(0, 60000) });
+    const fresh = bmiPackages(c.raw);
+    // The saved table follows the new prices
+    const scale = (await bmiSettings(admin)).scale.map((r) => ({
+      gb: r.gb, parts: r.parts.map((p) => ({ ...p, cost: (fresh.find((f) => f.net === p.net && f.gb === p.gb) || { price: p.cost }).price })),
+    }));
+    const e = await save({ brosoleen_catalog: JSON.stringify(c.raw).slice(0, 60000), bmi_scale: JSON.stringify(scale) });
     if (e) return bad(e, 500);
   } else if (body.action === "one") {
     const { data: o } = await admin.from("orders").select("id").eq("order_number", String(body.order || "").trim().toUpperCase()).maybeSingle();
     if (!o) return bad("Order not found.");
     const r = await sendBmi(admin, o.id, { now: true, userId: u.user.id });
+    if (r.result !== "sent") return bad(r.note);
+    note = r.note;
+  } else if (body.action === "finish") {
+    const r = await finishBmi(admin, String(body.id || ""), !!body.unsureToo);
     if (r.result !== "sent") return bad(r.note);
     note = r.note;
   }
@@ -69,21 +86,20 @@ export async function POST(request: Request) {
     admin.from("msp_settings").select("value").eq("key", "brosoleen_catalog").maybeSingle(),
     admin.from("product_variants").select("name, base_price, products!inner(name)").eq("products.name", "MTN DATA").eq("is_active", true),
     admin.from("orders").select("id, order_number, variant_name, base_price, queued_at, supplier_sent_at, created_at").eq("supplier", "justice").eq("supplier_status", "sent").eq("product_name", "MTN DATA").ilike("supplier_message", "%queue%").order("supplier_sent_at", { ascending: false }).limit(300),
-    admin.from("bmi_sends").select("order_number, from_gb, to_gb, cost, state, note, created_at").order("created_at", { ascending: false }).limit(15),
+    admin.from("bmi_sends").select("order_id, order_number, from_gb, to_gb, cost, state, note, created_at").order("created_at", { ascending: false }).limit(15),
   ]);
   if (balance.ok) await save({ bmi_balance: String((balance as any).cedis) });
   let packages: any[] = [];
   try {
-    const raw = JSON.parse(String((cat.data && cat.data.value) || "{}"));
-    packages = (Array.isArray(raw.packages) ? raw.packages : [])
-      .filter((p: any) => /^mtn/i.test(String(p.network || "")) && !/afa/i.test(String(p.network)) && Number(p.volume) >= 1 && Number(p.console_price) > 0)
-      .map((p: any) => ({ net: Number(p.network_id), name: String(p.network), gb: Number(p.volume), price: Number(p.console_price), stock: String(p.status || "") }))
-      .sort((a: any, b: any) => a.net - b.net || a.gb - b.gb);
+    packages = bmiPackages(JSON.parse(String((cat.data && cat.data.value) || "{}")));
   } catch {
     packages = [];
   }
   const sizes = ((vars.data || []) as any[]).map((v) => ({ gb: parseSizeGb(v.name), price: Number(v.base_price) })).filter((v) => v.gb).sort((a: any, b: any) => a.gb - b.gb);
   const waiting = ((queued.data || []) as any[]).map((o) => ({ order: o.order_number, gb: parseSizeGb(o.variant_name), minutes: Math.floor((Date.now() - queuedSince(o)) / 60000) }));
+  const partIds = ((last.data || []) as any[]).filter((x) => x.state === "part").map((x) => x.order_id);
+  const { data: parts } = partIds.length ? await admin.from("bmi_parts").select("order_id, gb, cost, state").in("order_id", partIds).order("part") : { data: [] };
+  for (const x of (last.data || []) as any[]) x.parts = ((parts || []) as any[]).filter((p) => p.order_id === x.order_id);
   return NextResponse.json({ settings: s, spent, balance, packages, sizes, waiting, last: last.data || [], note });
 }
 

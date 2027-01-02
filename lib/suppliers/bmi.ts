@@ -9,14 +9,16 @@
 //  - one bmi_sends row per order, and the order is claimed first, so it can never be bought twice;
 //  - if Brosoleen clearly refuses, the full order goes back to Justice and the automatic switch turns off;
 //  - if nobody can tell whether Brosoleen took it, the order waits for the admin.
-import { brosoleenBalance, brosoleenPlaceOrder, telecelSettings } from "@/lib/suppliers/brosoleen";
+import { brosoleenBalance, telecelSettings } from "@/lib/suppliers/brosoleen";
+import { buyParts, MAX_PARTS, partsText, saveParts, type Pack } from "@/lib/suppliers/bmi-parts";
 import { beneficiaryOf, justiceCancelOrder, justiceGetOrder, justicePlaceOrder, normalizePhone, parseSizeGb } from "@/lib/suppliers/justice";
 import { syncOne } from "@/lib/suppliers/dispatch";
 import { OPEN_REFUND } from "@/lib/suppliers/queue-rules";
 import { sendSms } from "@/lib/sms/provider";
 import { ghanaLocal } from "@/lib/phone";
 
-export type ScaleRow = { gb: number; net: number; send: number; cost: number };
+// One bought size: the packages sent for it, their total GB and total cost
+export type ScaleRow = { gb: number; parts: Pack[]; send: number; cost: number };
 export type BmiSettings = { on: boolean; minutes: number; dayLimit: number; since: string; note: string; customerSms: boolean; vendor: boolean; balance: number; scale: ScaleRow[] };
 
 const KEYS = ["bmi_on", "bmi_minutes", "bmi_day_limit", "bmi_scale", "bmi_since", "bmi_note", "bmi_customer_sms", "bmi_vendor", "bmi_balance"];
@@ -49,12 +51,52 @@ export function cleanScale(raw: any): ScaleRow[] {
       list = [];
     }
   }
+  const round = (n: number) => Math.round(n * 100) / 100;
   const out: ScaleRow[] = [];
   for (const r of Array.isArray(list) ? list : []) {
-    const row = { gb: Number(r && r.gb), net: Number(r && r.net), send: Number(r && r.send), cost: Math.round(Number(r && r.cost) * 100) / 100 };
-    if (row.gb > 0 && Number.isInteger(row.net) && row.net > 0 && row.send > 0 && row.send <= 200 && row.cost > 0 && !out.some((x) => x.gb === row.gb)) out.push(row);
+    const gb = Number(r && r.gb);
+    const parts: Pack[] = (Array.isArray(r && r.parts) ? r.parts : []).map((p: any) => ({ net: Number(p && p.net), gb: Number(p && p.gb), cost: round(Number(p && p.cost)) }));
+    const good = parts.length > 0 && parts.length <= MAX_PARTS && parts.every((p) => Number.isInteger(p.net) && p.net > 0 && p.gb > 0 && p.gb <= 200 && p.cost > 0);
+    if (gb > 0 && good && !out.some((x) => x.gb === gb)) {
+      out.push({ gb, parts, send: round(parts.reduce((a, p) => a + p.gb, 0)), cost: round(parts.reduce((a, p) => a + p.cost, 0)) });
+    }
   }
   return out.sort((a, b) => a.gb - b.gb);
+}
+
+const sentPatch = (id: string | null) => ({
+  supplier: "brosoleen", supplier_status: "sent", supplier_order_id: id, supplier_message: "PENDING", supplier_sent_at: new Date().toISOString(), queued_at: null,
+});
+const partPatch = (b: any) => ({
+  supplier: "brosoleen", supplier_status: "review", supplier_order_id: b.firstId, queued_at: null,
+  supplier_message: ("BMI partly sent: " + partsText(b.parts) + ". " + b.message + " Finish it under Instant MTN packages.").slice(0, 300),
+});
+
+// The admin finishes an order whose packages were only partly sent: buys only what is missing
+export async function finishBmi(admin: any, orderId: string, unsureToo: boolean): Promise<BmiResult> {
+  const skip = (note: string): BmiResult => ({ result: "skipped", note });
+  const { data: o } = await admin.from("orders").select(FIELDS).eq("id", orderId).maybeSingle();
+  const { data: rec } = await admin.from("bmi_sends").select("state, from_gb, to_gb").eq("order_id", orderId).maybeSingle();
+  if (!o || !rec || rec.state !== "part" || o.supplier !== "brosoleen" || o.supplier_status !== "review") return skip("Nothing is missing on this order.");
+  const phone = beneficiaryOf(o.custom_field_values);
+  const unit = (await telecelSettings(admin)).gbUnit;
+  if (!phone || !unit) return skip("The number or the size of 1GB is missing.");
+  const { data: parts } = await admin.from("bmi_parts").select("gb, cost, state").eq("order_id", orderId);
+  const missing = ((parts || []) as any[]).filter((p) => p.state === "waiting" || p.state === "failed" || (unsureToo && p.state === "unsure"));
+  if (!missing.length) return skip("Check the unsure package in Brosoleen first.");
+  const cost = missing.reduce((a, p) => a + Number(p.cost), 0);
+  const bal: any = await brosoleenBalance();
+  if (!bal.ok) return skip("Brosoleen balance could not be read: " + bal.message);
+  if (bal.cedis < cost) return skip("Brosoleen balance is GHS " + bal.cedis.toFixed(2) + ", the missing part costs GHS " + cost.toFixed(2) + ".");
+  const { data: mine } = await admin.from("bmi_sends").update({ state: "started", created_at: new Date().toISOString(), done_at: null }).eq("order_id", orderId).eq("state", "part").select("order_id");
+  if (!mine || !mine.length) return skip("This order is being finished right now.");
+  await admin.from("orders").update({ supplier_status: "replacing", replace_started_at: new Date().toISOString() }).eq("id", orderId).eq("supplier_status", "review");
+  const b = await buyParts(admin, { orderId, orderNumber: o.order_number, phone, unit, unsureToo });
+  const done = b.all;
+  await admin.from("orders").update({ ...(done ? sentPatch(b.firstId) : partPatch(b)), replace_started_at: null }).eq("id", orderId).eq("supplier_status", "replacing");
+  await admin.from("bmi_sends").update({ state: done ? "sent" : "part", note: done ? "" : b.message.slice(0, 300), done_at: new Date().toISOString() }).eq("order_id", orderId);
+  if (done && (await bmiSettings(admin)).customerSms) await tellCustomer(admin, o, Number(rec.from_gb), Number(rec.to_gb), phone);
+  return done ? { result: "sent", note: "The missing part is sent." } : { result: "review", note: partsText(b.parts) + ". " + b.message };
 }
 
 async function put(admin: any, rows: Record<string, string>) {
@@ -64,7 +106,7 @@ async function put(admin: any, rows: Record<string, string>) {
 // Spent since midnight (Ghana time is UTC). Unsure ones count as spent.
 export async function bmiSpentToday(admin: any): Promise<number> {
   const day = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
-  const { data } = await admin.from("bmi_sends").select("cost, state").gte("created_at", day).in("state", ["started", "sent", "review"]);
+  const { data } = await admin.from("bmi_sends").select("cost, state").gte("created_at", day).in("state", ["started", "sent", "part", "review"]);
   return ((data || []) as any[]).reduce((a, r) => a + Number(r.cost || 0), 0);
 }
 
@@ -109,7 +151,7 @@ export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolea
 
   // One row per order. A refused cancel may be tried again after 30 minutes.
   const rec = {
-    order_id: o.id, order_number: o.order_number, from_gb: size, to_gb: row.send, network_id: row.net, cost: row.cost,
+    order_id: o.id, order_number: o.order_number, from_gb: size, to_gb: row.send, network_id: row.parts[0].net, cost: row.cost,
     state: "started", note: null as string | null, by_user: (opts && opts.userId) || null, created_at: new Date().toISOString(), done_at: null,
   };
   const { error: dup } = await admin.from("bmi_sends").insert(rec);
@@ -125,6 +167,12 @@ export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolea
   }
   const finish = (state: string, note: string) =>
     admin.from("bmi_sends").update({ state, note: note.slice(0, 300), done_at: new Date().toISOString() }).eq("order_id", o.id);
+
+  const bad = await saveParts(admin, o.id, row.parts);
+  if (bad) {
+    await finish("not_cancelled", bad);
+    return skip(bad, true);
+  }
 
   const { data: claimed } = await admin
     .from("orders")
@@ -152,22 +200,19 @@ export async function sendBmi(admin: any, orderId: string, opts?: { now?: boolea
   // From here the old Justice order is gone: if this stops midway, the admin must look
   await admin.from("orders").update({ supplier_order_id: null, supplier_message: "Cancelled at Justice, sending instant package" }).eq("id", o.id).eq("supplier_status", "replacing");
 
-  // 2) Buy the instant package
-  const b: any = await brosoleenPlaceOrder({ phone, sizeGb: row.send, networkId: row.net, gbUnit: unit, reference: o.order_number + "-B" });
-  if (b.outcome === "sent") {
-    await write({
-      supplier: "brosoleen", supplier_status: "sent", supplier_order_id: b.id, supplier_message: b.status,
-      supplier_sent_at: new Date().toISOString(), queued_at: null,
-    });
+  // 2) Buy the packages, one by one
+  const b = await buyParts(admin, { orderId: o.id, orderNumber: o.order_number, phone, unit });
+  if (b.all) {
+    await write(sentPatch(b.firstId));
     await finish("sent", "");
     console.log("bmi sent", o.order_number, size + "GB ->", row.send + "GB", row.cost);
     if (s.customerSms) await tellCustomer(admin, o, size, row.send, phone);
     return { result: "sent", note: row.send + "GB sent in place of " + size + "GB." };
   }
-  if (b.outcome !== "rejected") {
-    await write({ supplier_status: "review", supplier_message: "Instant " + row.send + "GB: " + b.message + " Check Brosoleen before sending again." });
-    await finish("review", b.message);
-    return { result: "review", note: b.message, stop: true };
+  if (!b.none) {
+    await write(partPatch(b));
+    await finish("part", b.message);
+    return { result: "review", note: partsText(b.parts) + ". " + b.message, stop: true };
   }
 
   // 3) Brosoleen refused: the full order goes back to Justice
@@ -253,7 +298,14 @@ export async function runBmi(admin: any, timeMs = 35000): Promise<any> {
       .update({ supplier_status: "review", supplier_message: "Instant package stopped midway. Check Justice and Brosoleen before sending again.", replace_started_at: null })
       .eq("id", r.order_id)
       .eq("supplier_status", "replacing");
-    await admin.from("bmi_sends").update({ state: "review", note: "Stopped midway", done_at: new Date().toISOString() }).eq("order_id", r.order_id).eq("state", "started");
+    const { data: bought } = await admin.from("bmi_parts").update({ state: "unsure" }).eq("order_id", r.order_id).eq("state", "buying").select("part");
+    const { data: gone } = await admin.from("bmi_parts").select("part, txn_id").eq("order_id", r.order_id).in("state", ["sent", "delivered", "unsure"]);
+    const partly = !!((bought && bought.length) || (gone && gone.length));
+    if (partly) {
+      const id = ((gone || []) as any[]).map((x) => x.txn_id).find(Boolean) || null;
+      await admin.from("orders").update({ supplier: "brosoleen", supplier_order_id: id }).eq("id", r.order_id).eq("supplier_status", "review");
+    }
+    await admin.from("bmi_sends").update({ state: partly ? "part" : "review", note: "Stopped midway", done_at: new Date().toISOString() }).eq("order_id", r.order_id).eq("state", "started");
   }
 
   const s = await bmiSettings(admin);

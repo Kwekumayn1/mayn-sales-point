@@ -194,6 +194,9 @@ export async function POST(request: Request) {
 
   if (action === "mark_not_sent") {
     const id = String(body.id || "");
+    // Part of a BMI order already went out: sending the whole order again would give it twice
+    const { data: gone } = await admin.from("bmi_parts").select("part, bmi_sends!inner(state)").eq("order_id", id).eq("bmi_sends.state", "part").in("state", ["sent", "delivered"]).limit(1);
+    if (gone && gone.length) return NextResponse.json({ error: "Part of this order was already sent. Use Send the missing part under Instant MTN packages." }, { status: 400 });
     const { error } = await admin
       .from("orders")
       .update({ supplier_status: "failed", status: "paid", supplier_message: "Admin confirmed it was NOT sent" })
