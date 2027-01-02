@@ -147,9 +147,16 @@ export async function brosoleenBalance() {
   const r = await call("GET", "/check-console-balance");
   if (r.kind !== "http") return { ok: false, message: r.message };
   const j = r.json;
-  const v = j && j.userConsoleWalletBalance;
-  if (r.httpStatus >= 300 || v === undefined || v === null || !Number.isFinite(Number(v))) return { ok: false, message: errText(r) };
-  return { ok: true, cedis: Number(v) };
+  const box = (j && typeof j.data === "object" && j.data) || {};
+  const v = (j && j.userConsoleWalletBalance) ?? box.userConsoleWalletBalance;
+  // The amount can come as 1234.5, "1,234.50" or "GHS 1,234.50"
+  const m = (typeof v === "number" || typeof v === "string") ? String(v).trim().match(/^(?:GHS|GH\S|\u20B5)?\s*(-?[\d,]+(?:\.\d+)?)$/i) : null;
+  const cedis = m ? Number(m[1].replace(/,/g, "")) : NaN;
+  if (r.httpStatus >= 300 || !Number.isFinite(cedis)) {
+    console.log("brosoleen balance unclear", r.httpStatus, JSON.stringify(j).slice(0, 300));
+    return { ok: false, message: "The balance in Brosoleen's answer could not be read. " + errText(r) };
+  }
+  return { ok: true, cedis };
 }
 
 // Every { id, name } found in the networks answer
